@@ -1,6 +1,6 @@
 import { WATER } from '../core/Constants.js'
 import { follow } from '../systems/Camera.js'
-import { ground, spans, home, tether, ROAD_WIDTH } from './Atlas.js'
+import { ground, spans, home, loft, tether, ROAD_WIDTH } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
@@ -104,6 +104,16 @@ export function createCoast(canvas) {
         const d = sign * (p.length / 2 - 6)
         box(p.x + d * p.sin, p.y + 0.06, p.n + d * p.cos, p.width, 0.04, 0.4, 0x29394a, p.yaw)
       }
+    }
+    // Leave clearance for the follow camera when the courier passes under the spare.
+    const rail = loft.y + 7
+    for (const side of [-1, 1]) {
+      box(loft.x + side * 3.2, (rail + WATER) / 2, loft.n, 0.2, rail - WATER, 0.2, 0x29394a)
+    }
+    box(loft.x, rail + 0.15, loft.n, 7, 0.3, 0.3, 0x29394a)
+    if (!s.loftTaken) {
+      box(loft.x, rail - 1.25, loft.n, 2.4, 2.5, 0.18, 0xffb426)
+      box(loft.x, rail - 2, loft.n, 2.4, 0.14, 0.2, 0x29394a)
     }
     box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
     box(home.x - 0.87, s.raised ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)

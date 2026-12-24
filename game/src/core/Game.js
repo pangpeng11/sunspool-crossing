@@ -2,7 +2,7 @@ import { HZ, MAX_STEPS, TRIKE, WEAVE_TICKS } from './Constants.js'
 import { events } from './EventBus.js'
 import { newRun, changeMode } from './GameState.js'
 import { travel, trikeAction, mountOrPark } from '../gameplay/Travel.js'
-import { cutAt, weave, woven } from '../gameplay/Weave.js'
+import { cutAt, loftStatus, takeSail, weave, woven } from '../gameplay/Weave.js'
 import { actionAt, interact } from '../gameplay/Rays.js'
 import { readControls } from '../systems/Input.js'
 import { orbit } from '../systems/Camera.js'
@@ -20,6 +20,10 @@ function prompt(s) {
   else if (s.recovered) goal = 'Back on shore · +5 s'
   const trike = trikeAction(s)
   const action = trike ? ' · E · ' + trike : ''
+  const loft = loftStatus(s)
+  if (loft === 'available') return 'E · Take spare sail · ' + TRIKE.caps[s.panels] + ' → ' + TRIKE.caps[s.panels + 1] + ' m/s'
+  if (loft === 'full') return 'Rig full · Spare sail stays here' + action
+  if (loft === 'empty') return 'Loft empty · ' + TRIKE.caps[s.panels] + ' m/s limit' + action
   const cut = cutAt(s, s.parked ? 0 : 32)
   if (cut && !s.recovered) {
     const speed = TRIKE.caps[s.panels]
@@ -63,7 +67,7 @@ export function start(canvas, status) {
           held.has('ShiftLeft') || held.has('ShiftRight'), held.has('Space'))
         if (input.use) {
           if (actionAt(s)) interact(s)
-          else mountOrPark(s)
+          else if (!takeSail(s)) mountOrPark(s)
         }
         weave(s, held.has('KeyQ') && !input.use, input.weave)
         input.use = input.weave = false

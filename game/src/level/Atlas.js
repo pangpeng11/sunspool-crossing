@@ -6,6 +6,7 @@ export const bell = point(-360, 0, 10)
 export const needle = point(0, 360, 16)
 export const fans = point(360, 0, 6)
 export const mill = point(0, 0, 8)
+export const loft = point(mill.x, mill.n + 35, mill.y)
 export const cuts = [
   [point(-120, -240, 5), point(-340, -340, 9), point(-240, -120, 5)],
   [point(-240, 120, 13), point(-420, 420, 22), point(-120, 240, 13)],

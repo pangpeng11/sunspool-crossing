@@ -1,5 +1,5 @@
-import { WEAVE_TICKS } from '../core/Constants.js'
-import { spans, surface } from '../level/Atlas.js'
+import { REACH, WEAVE_TICKS } from '../core/Constants.js'
+import { loft, spans, surface } from '../level/Atlas.js'
 import { trikeAction } from './Travel.js'
 
 export function cutAt(s, margin = 0) {
@@ -8,6 +8,20 @@ export function cutAt(s, margin = 0) {
 
 export function woven(s, span) {
   return s.spans.some(road => road.name === span.name)
+}
+
+export function loftStatus(s) {
+  if (s.phase !== 'play' || s.fall || !s.parked) return null
+  if (Math.hypot(s.x - loft.x, s.n - loft.n) > REACH) return null
+  if (s.loftTaken) return 'empty'
+  return s.panels < 2 ? 'available' : 'full'
+}
+
+export function takeSail(s) {
+  if (loftStatus(s) !== 'available') return false
+  s.panels++
+  s.loftTaken = true
+  return true
 }
 
 export function weave(s, held, pressed) {
