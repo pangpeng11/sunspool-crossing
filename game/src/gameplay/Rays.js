@@ -2,7 +2,7 @@ import { REACH } from '../core/Constants.js'
 import { home, tether } from '../level/Atlas.js'
 
 export function actionAt(s) {
-  if (s.phase !== 'play' || s.fall || s.raised) return null
+  if (s.phase !== 'play' || s.fall || s.raised || !s.parked) return null
   const target = s.freed ? home : tether
   if (Math.hypot(s.x - target.x, s.n - target.n) > REACH) return null
   return s.freed ? 'Raise the flag' : 'Release the kite'

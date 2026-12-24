@@ -1,7 +1,7 @@
 import { HZ, MAX_STEPS } from './Constants.js'
 import { events } from './EventBus.js'
 import { newRun, changeMode } from './GameState.js'
-import { walk } from '../gameplay/Travel.js'
+import { travel, trikeAction, mountOrPark } from '../gameplay/Travel.js'
 import { actionAt, interact } from '../gameplay/Rays.js'
 import { readControls } from '../systems/Input.js'
 import { orbit } from '../systems/Camera.js'
@@ -12,11 +12,13 @@ function prompt(s) {
   if (s.phase === 'paused') return 'Paused · Esc resume · R restart'
   if (s.phase === 'finished') return 'Flag raised · R restart · Esc explore'
   if (s.fall) return 'Overboard!'
-  const action = actionAt(s)
-  if (action) return 'E · ' + action
-  if (s.raised) return 'Flag raised · Explore the shore'
-  if (s.recovered) return 'Back on shore · +5 s'
-  return s.freed ? 'Return to the red flag' : 'Free the kite at the far post'
+  const site = actionAt(s)
+  if (site) return 'E · ' + site
+  let goal = s.freed ? 'Return to the red flag' : 'Free the kite at the far post'
+  if (s.raised) goal = 'Flag raised · Explore the shore'
+  else if (s.recovered) goal = 'Back on shore · +5 s'
+  const trike = trikeAction(s)
+  return trike ? goal + ' · E · ' + trike : goal
 }
 
 export function start(canvas, status) {
@@ -44,9 +46,12 @@ export function start(canvas, status) {
       ticks = Math.max(0, ticks - count)
       for (let i = 0; i < count && s.phase === 'play'; i++) {
         if (s.fall) input.clear()
-        walk(s, held.has('KeyD') - held.has('KeyA'), held.has('KeyW') - held.has('KeyS'),
-          held.has('ShiftLeft') || held.has('ShiftRight'))
-        if (input.use) interact(s)
+        travel(s, held.has('KeyD') - held.has('KeyA'), held.has('KeyW') - held.has('KeyS'),
+          held.has('ShiftLeft') || held.has('ShiftRight'), held.has('Space'))
+        if (input.use) {
+          if (actionAt(s)) interact(s)
+          else mountOrPark(s)
+        }
         input.use = false
       }
     }

@@ -75,8 +75,9 @@ for (const [a, b] of [[home, mill], [mill, needle]]) {
   }
 }
 
-export function elevation(x, n, inset = 0) {
+export function elevation(x, n, inset = 0, riding = false) {
   for (const p of ground) {
+    if (riding && p.kind === 'stairs') continue
     const dx = x - p.x, dn = n - p.n
     if (Math.abs(dx * p.cos - dn * p.sin) > p.width / 2 - inset) continue
     const along = dx * p.sin + dn * p.cos

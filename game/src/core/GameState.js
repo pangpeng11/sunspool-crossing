@@ -1,10 +1,14 @@
 import { CAMERA } from './Constants.js'
-import { home } from '../level/Atlas.js'
+import { home, cuts } from '../level/Atlas.js'
 
 export function newRun() {
   const start = { ...home, x: home.x + 2 }
+  const rig = { ...start, n: start.n + 2.5 }
+  const fork = cuts[0][0]
+  const heading = Math.atan2(fork.x - rig.x, fork.n - rig.n)
   return {
-    ...start, safe: start, heading: 0, yaw: 0, pitch: CAMERA.pitch,
+    ...start, safe: start, heading, yaw: heading, pitch: CAMERA.pitch,
+    parked: { ...rig, heading, safe: rig }, panels: 2, speed: 0, bank: 0,
     phase: 'play', confirm: false, freed: false, raised: false,
     ticks: 0, fall: 0, recovered: 0
   }
