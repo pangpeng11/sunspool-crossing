@@ -1,0 +1,95 @@
+import { WATER } from '../core/Constants.js'
+import { follow } from '../systems/Camera.js'
+import { bank, home, tether } from './Atlas.js'
+import { drawCourier } from './Rig.js'
+
+// Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
+const faces = [[2,3,7,6], [0,1,5,4], [4,5,7,6], [0,1,3,2], [0,2,6,4], [1,3,7,5]]
+const light = [1, 0.5, 0.8, 0.67, 0.9, 0.72]
+const triangles = [0, 1, 2, 0, 2, 3]
+
+export function createCoast(canvas) {
+  const gl = canvas.getContext('webgl', { alpha: false })
+  if (!gl) throw Error('WebGL is unavailable.')
+  const program = gl.createProgram()
+  function attach(type, source) {
+    const shader = gl.createShader(type)
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+    gl.attachShader(program, shader)
+    gl.deleteShader(shader)
+  }
+  attach(gl.VERTEX_SHADER, `
+    attribute vec3 point, color;
+    varying lowp vec3 tint;
+    void main() {
+      gl_Position = vec4(point.xy, point.z - 0.2, point.z);
+      tint = color;
+    }`)
+  attach(gl.FRAGMENT_SHADER, `
+    precision mediump float;
+    varying lowp vec3 tint;
+    void main() { gl_FragColor = vec4(tint, 1.0); }`)
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+  gl.useProgram(program)
+  gl.enable(gl.DEPTH_TEST)
+  gl.clearColor(0.78, 0.88, 0.92, 1)
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+  for (const [name, offset] of [['point', 0], ['color', 12]]) {
+    const index = gl.getAttribLocation(program, name)
+    gl.enableVertexAttribArray(index)
+    gl.vertexAttribPointer(index, 3, gl.FLOAT, false, 24, offset)
+  }
+
+  // One reusable cube for all of the graybox geometry.
+  const corners = Array.from({ length: 8 }, () => new Float32Array(3))
+  const vertices = new Float32Array(36 * 6)
+  let project
+  function box(x, y, north, width, height, depth, color, yaw = 0) {
+    const sin = Math.sin(yaw), cos = Math.cos(yaw)
+    for (let i = 0; i < 8; i++) {
+      const dx = (i & 1 ? 0.5 : -0.5) * width
+      const dy = (i & 2 ? 0.5 : -0.5) * height
+      const dz = (i & 4 ? 0.5 : -0.5) * depth
+      project(corners[i], x + dx * cos - dz * sin, y + dy, -north + dx * sin + dz * cos)
+    }
+    let offset = 0
+    for (let face = 0; face < 6; face++) {
+      const shade = light[face] / 255
+      for (const i of triangles) {
+        vertices.set(corners[faces[face][i]], offset)
+        offset += 3
+        vertices[offset++] = (color >> 16) * shade
+        vertices[offset++] = (color >> 8 & 255) * shade
+        vertices[offset++] = (color & 255) * shade
+      }
+    }
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW)
+    gl.drawArrays(gl.TRIANGLES, 0, 36)
+  }
+
+  return s => {
+    const ratio = Math.min(2, window.devicePixelRatio)
+    const w = Math.round(innerWidth * ratio), h = Math.round(innerHeight * ratio)
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w
+      canvas.height = h
+      gl.viewport(0, 0, w, h)
+    }
+    project = follow(s, w / h)
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    box(bank.x, WATER - 1, bank.n, 800, 2, 800, 0x397fa6)
+    box(bank.x, WATER / 2, bank.n, bank.width, -WATER, bank.length, 0xc3bfb1)
+    box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
+    box(home.x - 0.87, s.raised ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)
+    box(tether.x, 0.65, tether.n, 0.36, 1.3, 0.36, 0x29394a)
+    if (!s.freed) {
+      box(tether.x, 3, tether.n, 0.07, 3.6, 0.07, 0x29394a)
+      box(tether.x, 4.8, tether.n, 3.4, 0.23, 1, 0x2f526e)
+      box(tether.x, 4.8, tether.n, 0.78, 0.54, 1.9, 0x4c7698)
+    }
+    drawCourier(box, s)
+  }
+}
