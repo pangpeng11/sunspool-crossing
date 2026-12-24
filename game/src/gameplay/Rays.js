@@ -15,7 +15,12 @@ export function interact(s) {
     s.signalHeading = s.heading
     s.result = { ticks: s.ticks, pennant: s.ticks <= PENNANT_TICKS, bridges: s.spans.length }
     s.phase = 'finished'
-  } else s.freed.push(site.name)
+  } else {
+    s.freed.push(site.name)
+    if (s.pin === site.name || s.freed.length === tethers.length) {
+      s.pin = tethers.find(p => !s.freed.includes(p.name))?.name ?? 'Hem Harbor'
+    }
+  }
   return true
 }
 

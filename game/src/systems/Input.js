@@ -13,6 +13,7 @@ export function readControls(canvas) {
   window.addEventListener('keydown', e => {
     if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return
     if (e.code === 'Escape') events.dispatchEvent(new Event('escape'))
+    else if (e.code === 'KeyM') events.dispatchEvent(new Event('map'))
     else if (e.code === 'KeyR') events.dispatchEvent(new Event('restart'))
     else if (e.code === 'KeyE') input.use = true
     else {

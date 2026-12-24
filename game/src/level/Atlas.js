@@ -11,6 +11,10 @@ export const tethers = [
 ]
 export const mill = point(0, 0, 8)
 export const loft = point(mill.x, mill.n + 35, mill.y)
+export const sites = { Bell: bell, Needle: needle, Fans: fans, 'Hem Harbor': home, 'Dye Works': mill }
+const walks = tethers.map(post => [sites[post.name], post])
+walks.push([mill, loft])
+export const trails = [[home, mill], [loft, needle], ...walks]
 export const cuts = [
   [point(-120, -240, 5), point(-340, -340, 9), point(-240, -120, 5)],
   [point(-240, 120, 13), point(-420, 420, 22), point(-120, 240, 13)],
@@ -64,7 +68,8 @@ for (let i = 1; i < coast.length; i++) road(coast[i - 1], coast[i])
 road(bell, mill)
 road(mill, fans)
 
-// Join the straight approaches with tangent strips around a circular bend.
+// Use the same arc for the driveable strips and the navigation centerline.
+const turns = new Map()
 for (const p of bends) {
   const i = coast.indexOf(p), a = coast[i - 1], b = coast[i + 1]
   const enter = Math.atan2(p.x - a.x, p.n - a.n)
@@ -74,6 +79,10 @@ for (const p of bends) {
   const cx = p.x - setback * Math.sin(enter) + radius * Math.cos(enter)
   const cn = p.n - setback * Math.cos(enter) - radius * Math.sin(enter)
   const count = 8, angle = arc / count
+  turns.set(p, Array.from({ length: count + 1 }, (_, j) => {
+    const yaw = enter + angle * j
+    return point(cx - radius * Math.cos(yaw), cn + radius * Math.sin(yaw), p.y)
+  }))
   const length = (2 * Math.abs(radius) + ROAD_WIDTH) * Math.tan(Math.abs(angle) / 2)
   for (let j = 0; j < count; j++) {
     const yaw = enter + angle * (j + 0.5)
@@ -81,6 +90,10 @@ for (const p of bends) {
     slab(center, ROAD_WIDTH, length, 'road', yaw)
   }
 }
+
+const ring = coast.flatMap(p => turns.get(p) ?? p)
+export const roads = ring.slice(1).map((p, i) => [ring[i], p])
+roads.push([bell, mill], [mill, fans])
 
 // Stop at the edges of the flat shelves so the viaduct stays clear.
 for (const [a, b] of [[home, mill], [mill, needle]]) {
@@ -92,13 +105,18 @@ for (const [a, b] of [[home, mill], [mill, needle]]) {
   }
 }
 
+function heightOn(p, x, n, inset = 0) {
+  const dx = x - p.x, dn = n - p.n
+  if (Math.abs(dx * p.cos - dn * p.sin) > p.width / 2 - inset + 1e-9) return null
+  const along = dx * p.sin + dn * p.cos
+  return Math.abs(along) <= p.length / 2 - inset + 1e-9 ? p.y + along * p.grade : null
+}
+
 export function surface(parts, x, n, inset = 0, riding = false) {
   for (const p of parts) {
     if (riding && p.kind === 'stairs') continue
-    const dx = x - p.x, dn = n - p.n
-    if (Math.abs(dx * p.cos - dn * p.sin) > p.width / 2 - inset + 1e-9) continue
-    const along = dx * p.sin + dn * p.cos
-    if (Math.abs(along) <= p.length / 2 - inset + 1e-9) return p.y + along * p.grade
+    const height = heightOn(p, x, n, inset)
+    if (height !== null) return height
   }
   return null
 }
@@ -109,4 +127,65 @@ export function elevation(x, n, inset = 0, riding = false, built) {
 
 export function shore(x, n, inset = 0, built) {
   return elevation(x, n, inset, false, built) !== null
+}
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.n - b.n)
+
+// Solve backwards once per destination, mode or bridge change. Distances are plan metres.
+export function planRoute(s) {
+  const center = sites[s.pin]
+  const stop = walks.find(([p]) => p === center)?.[1]
+  const visit = stop && !(stop === loft ? s.loftTaken : s.freed.includes(s.pin))
+  const goal = visit && s.parked ? stop : center
+  const walk = visit && !s.parked ? distance(center, stop) : 0
+  const links = s.parked ? roads.concat(trails) : roads.slice()
+  spans.forEach((span, i) => {
+    if (s.spans.some(b => b.name === span.name)) links.push([cuts[i][0], cuts[i][2]])
+  })
+  const cost = new Map([[goal, 0]]), next = new Map()
+  const remaining = p => cost.get(p) ?? Infinity
+  let changed = true
+  function relax(a, b, length) {
+    const total = remaining(b) + length
+    if (total < remaining(a)) {
+      cost.set(a, total)
+      next.set(a, b)
+      changed = true
+    }
+  }
+  while (changed) {
+    changed = false
+    for (const [a, b] of links) {
+      const length = distance(a, b)
+      relax(a, b, length)
+      relax(b, a, length)
+    }
+  }
+
+  const terrain = ground.concat(s.spans).filter(part => s.parked || part.kind !== 'stairs')
+  return player => {
+    const p = player.fall ? player.safe : player
+    // Both points must share a convex strip so even the approach from a shelf stays dry.
+    const here = terrain.filter(part => heightOn(part, p.x, p.n) !== null)
+    const reachable = q => surface(here, q.x, q.n) !== null
+    let start, via, nearest = Infinity
+    for (const [a, b] of links) {
+      const x = b.x - a.x, n = b.n - a.n
+      const t = ((p.x - a.x) * x + (p.n - a.n) * n) / (x * x + n * n)
+      let q = t <= 0 ? a : t >= 1 ? b : { x: a.x + t * x, n: a.n + t * n }
+      if (!reachable(q)) {
+        if (reachable(a)) q = a
+        else if (reachable(b)) q = b
+        else continue
+      }
+      const gap = distance(p, q)
+      if (gap >= nearest) continue
+      nearest = gap
+      start = q
+      via = distance(q, a) + cost.get(a) < distance(q, b) + cost.get(b) ? a : b
+    }
+    const path = start === via ? [] : [start]
+    for (let node = via; node; node = next.get(node)) path.push(node)
+    return { path, distance: distance(start, via) + cost.get(via), walk }
+  }
 }

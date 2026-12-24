@@ -13,8 +13,17 @@
   #status { top: 24px; font-weight: 600; font-size: 20px; }
   #progress { bottom: 72px; font-variant-numeric: tabular-nums; }
   #controls { bottom: 24px; width: max-content; max-width: 90vw; }
+  #chart { position: fixed; top: 20px; right: 20px; width: min(19vw, 232px); background: #10364c;
+    fill: #fff5dc; font: 600 23px system-ui; pointer-events: none; border: 2px solid #fff0ca; }
+  #chart.full { inset: 0; width: 100vw; height: 100vh; border: 0; pointer-events: auto; }
+  #chart.full ~ p, #chart.full .compact, #chart:not(.full) .detail { display: none; }
+  #chart [role=button] { cursor: pointer; }
+  #chart [role=button]:is(:hover, :focus) circle { stroke: white; stroke-width: 8; }
+  #chart:not(.full) .symbol { transform: scale(1.32); }
+  #chart:not(.full) #route { stroke-width: 22; }
 </style>
 <canvas aria-label="Sunspool Crossing" aria-describedby="controls status progress"></canvas>
+<svg id="chart" aria-label="North-up chart. Press M to open or close."></svg>
 <p id="status" role="status"></p>
 <p id="progress" role="timer"></p>
 <p id="controls">WASD walk · Shift run · W drive · A/D steer · S brake/reverse · Space stop · Drag to look · Esc pause</p>

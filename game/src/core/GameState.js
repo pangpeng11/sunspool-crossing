@@ -9,20 +9,22 @@ export function newRun() {
   return {
     ...start, safe: start, heading, yaw: heading, pitch: CAMERA.pitch,
     parked: { ...rig, heading, safe: rig }, panels: 2, speed: 0, bank: 0,
-    spans: [], weaveTicks: 0, loftTaken: false,
+    spans: [], weaveTicks: 0, loftTaken: false, pin: 'Bell',
     phase: 'play', confirm: false, freed: [], signalHeading: 0, result: null,
     ticks: 0, fall: 0, recovered: 0
   }
 }
 
 export function changeMode(s, command) {
+  if (command === 'map' && s.phase === 'play') s.phase = 'map'
+  else if (command === 'map' && s.phase === 'map') s.phase = 'play'
   s.weaveTicks = 0
   if (command === 'pause' && s.phase === 'play') s.phase = 'paused'
   if (command === 'escape') {
     if (s.confirm) s.confirm = false
     else s.phase = s.phase === 'play' ? 'paused' : 'play'
   }
-  if (command === 'restart' && s.phase !== 'play') {
+  if (command === 'restart' && (s.phase === 'paused' || s.phase === 'finished')) {
     if (s.confirm) return newRun()
     s.confirm = true
   }

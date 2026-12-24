@@ -8,6 +8,7 @@ import { readControls } from '../systems/Input.js'
 import { orbit } from '../systems/Camera.js'
 import { home, tethers } from '../level/Atlas.js'
 import { createCoast } from '../level/Coast.js'
+import { createChart } from '../ui/Chart.js'
 
 function progressText(s) {
   const count = s.freed.length + '/' + tethers.length + ' rays · '
@@ -57,7 +58,10 @@ export function start(canvas, status, progress) {
   const input = readControls(canvas)
   const { held } = input
   let s = newRun(), previous = performance.now(), ticks = 0
-  for (const command of ['pause', 'escape', 'restart']) {
+  const chart = createChart(document.getElementById('chart'), pin => {
+    if (s.phase === 'map') s.pin = pin
+  })
+  for (const command of ['pause', 'escape', 'restart', 'map']) {
     events.addEventListener(command, () => {
       if (command === 'restart' && s.phase === 'play') return
       s = changeMode(s, command)
@@ -85,6 +89,11 @@ export function start(canvas, status, progress) {
       }
     }
     previous = now
+    chart(s)
+    if (s.phase === 'map') {
+      requestAnimationFrame(frame)
+      return
+    }
     const text = prompt(s)
     if (status.textContent !== text) status.textContent = text
     const score = progressText(s)
