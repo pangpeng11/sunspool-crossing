@@ -11,10 +11,12 @@
   p { position: fixed; left: 50%; transform: translateX(-50%); margin: 0;
       background: #13273af2; padding: 10px 18px; pointer-events: none; text-align: center; }
   #status { top: 24px; font-weight: 600; font-size: 20px; }
+  #progress { bottom: 72px; font-variant-numeric: tabular-nums; }
   #controls { bottom: 24px; width: max-content; max-width: 90vw; }
 </style>
-<canvas aria-label="Sunspool Crossing" aria-describedby="controls status"></canvas>
+<canvas aria-label="Sunspool Crossing" aria-describedby="controls status progress"></canvas>
 <p id="status" role="status"></p>
+<p id="progress" role="timer"></p>
 <p id="controls">WASD walk · Shift run · W drive · A/D steer · S brake/reverse · Space stop · Drag to look · Esc pause</p>
 <script type="module" src="./src/main.js"></script>
 </html>

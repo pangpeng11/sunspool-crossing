@@ -10,7 +10,7 @@ export function newRun() {
     ...start, safe: start, heading, yaw: heading, pitch: CAMERA.pitch,
     parked: { ...rig, heading, safe: rig }, panels: 2, speed: 0, bank: 0,
     spans: [], weaveTicks: 0, loftTaken: false,
-    phase: 'play', confirm: false, freed: false, raised: false,
+    phase: 'play', confirm: false, freed: [], signalHeading: 0, result: null,
     ticks: 0, fall: 0, recovered: 0
   }
 }

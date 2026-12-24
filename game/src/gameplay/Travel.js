@@ -51,7 +51,7 @@ export function travel(s, right, forward, run, brake) {
       Object.assign(s, s.safe)
       s.fall = 0
       s.recovered = HZ
-      if (!s.raised) s.ticks += 5 * HZ
+      if (!s.result) s.ticks += 5 * HZ
     }
     return
   }
@@ -62,7 +62,7 @@ export function travel(s, right, forward, run, brake) {
     if (s.speed) s.heading = s.yaw + Math.atan2(right, forward)
     distance = s.speed / HZ
   } else distance = drive(s, right, forward, brake)
-  if (!s.raised && (s.ticks || distance)) s.ticks++
+  if (!s.result && (s.ticks || distance)) s.ticks++
   if (!distance) return
 
   const x = s.x + Math.sin(s.heading) * distance

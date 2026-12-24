@@ -1,4 +1,4 @@
-import { HZ, MAX_STEPS, TRIKE, WEAVE_TICKS } from './Constants.js'
+import { HZ, MAX_STEPS, PENNANT_TICKS, TRIKE, WEAVE_TICKS } from './Constants.js'
 import { events } from './EventBus.js'
 import { newRun, changeMode } from './GameState.js'
 import { travel, trikeAction, mountOrPark } from '../gameplay/Travel.js'
@@ -6,7 +6,19 @@ import { cutAt, loftStatus, takeSail, weave, woven } from '../gameplay/Weave.js'
 import { actionAt, interact } from '../gameplay/Rays.js'
 import { readControls } from '../systems/Input.js'
 import { orbit } from '../systems/Camera.js'
+import { home, tethers } from '../level/Atlas.js'
 import { createCoast } from '../level/Coast.js'
+
+function progressText(s) {
+  const count = s.freed.length + '/' + tethers.length + ' rays · '
+  if (!s.result) {
+    const target = s.ticks > PENNANT_TICKS ? 'Pennant missed' : 'Pennant ≤ ' + PENNANT_TICKS / HZ + ' s'
+    return count + Math.floor(s.ticks / HZ) + ' s · ' + target
+  }
+  const { ticks, pennant, bridges } = s.result
+  const award = pennant ? 'Pennant earned' : 'Pennant missed'
+  return count + (ticks / HZ).toFixed(2) + ' s · ' + award + ' · ' + bridges + (bridges === 1 ? ' bridge' : ' bridges')
+}
 
 function prompt(s) {
   if (s.confirm) return 'Start over? Press R again or Esc to cancel'
@@ -14,10 +26,8 @@ function prompt(s) {
   if (s.phase === 'finished') return 'Flag raised · R restart · Esc explore'
   if (s.fall) return 'Overboard!'
   const site = actionAt(s)
-  if (site) return 'E · ' + site
-  let goal = s.freed ? 'Return to the red flag' : 'Free the kite at the far post'
-  if (s.raised) goal = 'Flag raised · Explore the shore'
-  else if (s.recovered) goal = 'Back on shore · +5 s'
+  if (site === home) return 'E · Raise the flag'
+  if (site) return 'E · Release the ' + site.name + ' ray'
   const trike = trikeAction(s)
   const action = trike ? ' · E · ' + trike : ''
   const loft = loftStatus(s)
@@ -35,10 +45,14 @@ function prompt(s) {
     const hold = s.weaveTicks ? 'Weaving' : 'Hold Q ' + WEAVE_TICKS / HZ + ' s'
     return cut.name + ' · ' + hold + ' · 1 sail · ' + speed + ' → ' + TRIKE.caps[s.panels - 1] + ' m/s' + action
   }
+  if (s.result) return 'Flag raised · Explore the shore' + action
+  if (s.recovered) return 'Back on shore · +5 s' + action
+  const remaining = tethers.filter(p => !s.freed.includes(p.name)).map(p => p.name)
+  const goal = remaining.length ? 'Free the rays · ' + remaining.join(', ') : 'Return to the red flag at Hem Harbor'
   return goal + action
 }
 
-export function start(canvas, status) {
+export function start(canvas, status, progress) {
   const draw = createCoast(canvas)
   const input = readControls(canvas)
   const { held } = input
@@ -65,10 +79,7 @@ export function start(canvas, status) {
         if (s.fall) input.clear()
         travel(s, held.has('KeyD') - held.has('KeyA'), held.has('KeyW') - held.has('KeyS'),
           held.has('ShiftLeft') || held.has('ShiftRight'), held.has('Space'))
-        if (input.use) {
-          if (actionAt(s)) interact(s)
-          else if (!takeSail(s)) mountOrPark(s)
-        }
+        if (input.use && !interact(s) && !takeSail(s)) mountOrPark(s)
         weave(s, held.has('KeyQ') && !input.use, input.weave)
         input.use = input.weave = false
       }
@@ -76,6 +87,8 @@ export function start(canvas, status) {
     previous = now
     const text = prompt(s)
     if (status.textContent !== text) status.textContent = text
+    const score = progressText(s)
+    if (progress.textContent !== score) progress.textContent = score
     draw(s)
     requestAnimationFrame(frame)
   }

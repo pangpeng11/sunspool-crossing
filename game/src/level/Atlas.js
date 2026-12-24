@@ -1,10 +1,14 @@
 // Metres east, north and above the harbor. A cut lists both lips with its bypass between them.
 const point = (x, n, y) => ({ x, n, y })
 export const home = point(0, -360, 0)
-export const tether = point(4, -345, 0)
 export const bell = point(-360, 0, 10)
 export const needle = point(0, 360, 16)
 export const fans = point(360, 0, 6)
+export const tethers = [
+  { ...bell, x: bell.x - 16, name: 'Bell' },
+  { ...needle, n: needle.n + 16, name: 'Needle' },
+  { ...fans, x: fans.x + 16, name: 'Fans' }
+]
 export const mill = point(0, 0, 8)
 export const loft = point(mill.x, mill.n + 35, mill.y)
 export const cuts = [
