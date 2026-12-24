@@ -8,6 +8,7 @@ export function newRun() {
   const heading = Math.atan2(fork.x - rig.x, fork.n - rig.n)
   return {
     ...start, safe: start, heading, yaw: heading, pitch: CAMERA.pitch,
+    lookTicks: 0, reverseView: false, viewSpeed: 0, boom: CAMERA.distance, aim: 1.9,
     parked: { ...rig, heading, safe: rig }, panels: 2, speed: 0, bank: 0,
     spans: [], weaveTicks: 0, loftTaken: false, pin: 'Bell',
     phase: 'play', confirm: false, freed: [], signalHeading: 0, result: null,

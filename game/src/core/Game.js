@@ -5,7 +5,7 @@ import { travel, trikeAction, mountOrPark } from '../gameplay/Travel.js'
 import { cutAt, loftStatus, takeSail, weave, woven } from '../gameplay/Weave.js'
 import { actionAt, interact } from '../gameplay/Rays.js'
 import { readControls } from '../systems/Input.js'
-import { orbit } from '../systems/Camera.js'
+import { orbit, track } from '../systems/Camera.js'
 import { home, tethers } from '../level/Atlas.js'
 import { createCoast } from '../level/Coast.js'
 import { createChart } from '../ui/Chart.js'
@@ -85,6 +85,7 @@ export function start(canvas, status, progress) {
           held.has('ShiftLeft') || held.has('ShiftRight'), held.has('Space'))
         if (input.use && !interact(s) && !takeSail(s)) mountOrPark(s)
         weave(s, held.has('KeyQ') && !input.use, input.weave)
+        track(s, input.dragging)
         input.use = input.weave = false
       }
     }

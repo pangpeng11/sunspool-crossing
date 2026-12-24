@@ -1,21 +1,128 @@
-import { CAMERA } from '../core/Constants.js'
+import { CAMERA, HZ, TRIKE, WATER } from '../core/Constants.js'
+import { ground, home, loft, tethers } from '../level/Atlas.js'
 
 export function orbit(s, dx, dy) {
+  if (!dx && !dy) return
+  s.lookTicks = HZ / 5
   s.yaw += dx * CAMERA.drag
   s.pitch = Math.max(CAMERA.min, Math.min(CAMERA.max, s.pitch + dy * CAMERA.drag))
+  // Mouse movement can draw a frame before the next simulation tick.
+  place(s, 0)
 }
 
-// Perspective coordinates relative to a point just above the courier.
+export function track(s, dragging) {
+  // Hitting a stair or leaving the road can stop the rig in a single tick.
+  s.viewSpeed = s.parked ? 0 : Math.max(Math.abs(s.speed), s.viewSpeed - TRIKE.brake / HZ)
+  recenter(s, dragging)
+  place(s, 10 / HZ)
+}
+
+function recenter(s, dragging) {
+  // Keep the last view at a stop. A tap on the brake shouldn't spin the camera.
+  if (s.parked || s.speed > 0) s.reverseView = false
+  else if (s.speed < -TRIKE.reverse / 2) s.reverseView = true
+  if (dragging) s.lookTicks = HZ / 5
+  if (s.lookTicks) {
+    s.lookTicks--
+    return
+  }
+  s.pitch += (CAMERA.pitch - s.pitch) * 0.055
+  // On foot yaw steers the courier. Following a strafe would turn it into a circle.
+  if (s.parked) return
+  const turn = s.heading + (s.reverseView ? Math.PI : 0) - s.yaw
+  const delta = Math.atan2(Math.sin(turn), Math.cos(turn))
+  s.yaw += Math.max(-0.055, Math.min(0.055, delta * 0.08))
+}
+
+function ease(t) {
+  return t * t * (3 - 2 * t)
+}
+
+function tilt(s) {
+  // Clear the rider's near sail on a low side orbit.
+  let pitch = s.pitch
+  if (!s.parked && s.panels) {
+    const side = Math.sin(s.yaw - s.heading)
+    pitch = Math.max(pitch, 0.48 * (s.panels === 2 ? Math.abs(side) : side))
+  }
+  // Look over the edge during a fall, then ease back to the player's orbit.
+  const ticks = s.fall || Math.max(0, s.recovered - HZ / 3)
+  return pitch + (Math.PI / 2 - pitch) * ease(Math.min(1, ticks / (2 * HZ / 3)))
+}
+
+// Sweep from the hood to the desired eye. Keep the near plane inside the gap.
+function place(s, extension) {
+  const zoom = ease(s.viewSpeed / TRIKE.caps[2])
+  const reach = CAMERA.distance + 2.4 * zoom
+  const hood = s.parked ? 1.62 : 2.27
+  const rise = (1.9 + 1.25 * zoom - hood) / reach
+  const pitch = tilt(s)
+  const dx = -Math.sin(s.yaw) * Math.cos(pitch)
+  const dn = -Math.cos(s.yaw) * Math.cos(pitch)
+  const dy = Math.sin(pitch) + rise
+  let distance = Math.min(s.boom + extension, reach)
+  let enter, exit
+  function slab(start, step, radius) {
+    if (Math.abs(step) < 1e-9) return Math.abs(start) <= radius
+    const mid = -start / step, half = radius / Math.abs(step)
+    enter = Math.max(enter, mid - half)
+    exit = Math.min(exit, mid + half)
+    return enter <= exit
+  }
+  function block(x, n, width, length, bottom, top, sin = 0, cos = 1, grade = 0) {
+    enter = 0
+    exit = reach
+    const a = s.x - x, b = s.n - n
+    const along = a * sin + b * cos, step = dx * sin + dn * cos
+    if (!slab(a * cos - b * sin, dx * cos - dn * sin, width / 2 + 0.14) ||
+        !slab(along, step, length / 2 + 0.14) ||
+        !slab(s.y + hood - along * grade - (top + bottom) / 2, dy - step * grade, (top - bottom) / 2 + 0.16)) return
+    // The courier can walk through a narrow post. Keep the eye beyond it until there's room.
+    if (enter < 1.2 && width < 1 && length < 1) {
+      const approach = reach - (reach - 1.2) * ease(enter / 1.2)
+      distance = Math.max(exit, Math.min(distance, approach))
+    } else distance = Math.min(distance, enter)
+  }
+  for (const p of ground) {
+    const relief = Math.abs(p.grade) * p.length / 2
+    if (p.y + relief + 0.2 < s.y + hood) continue
+    block(p.x, p.n, p.width, p.length, WATER - relief, p.y, p.sin, p.cos, p.grade)
+  }
+  // shortcut: graybox bounds until the finished arch and moving sails supply their own.
+  const rail = loft.y + 7
+  for (const side of [-1, 1]) block(loft.x + side * 3.2, loft.n, 0.2, 0.2, WATER, rail)
+  block(loft.x, loft.n, 7, 0.3, rail, rail + 0.3)
+  if (!s.loftTaken) block(loft.x, loft.n, 2.4, 0.2, rail - 2.5, rail)
+  block(home.x, home.n, 0.13, 0.13, home.y, home.y + 4)
+  for (const p of tethers) {
+    if (!s.freed.includes(p.name)) block(p.x, p.n, 0.07, 0.07, p.y, p.y + 4.8)
+  }
+  const rig = s.parked
+  if (rig && s.panels) {
+    const sin = Math.sin(rig.heading), cos = Math.cos(rig.heading)
+    for (let i = 0; i < s.panels; i++) {
+      const side = i === 0 ? -1 : 1
+      block(rig.x + side * cos - 0.7 * sin, rig.n - side * sin - 0.7 * cos,
+        0.6, 0.2, rig.y + 0.65, rig.y + 2.55, sin, cos)
+    }
+  }
+  s.boom = distance
+  s.aim = hood + rise * distance
+}
+
 export function follow(s, aspect) {
+  const distance = s.boom
+  const height = s.y + s.aim
   const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw)
-  const up = Math.cos(s.pitch), down = Math.sin(s.pitch)
+  const pitch = tilt(s)
+  const up = Math.cos(pitch), down = Math.sin(pitch)
   return (out, x, y, z) => {
     x -= s.x
-    y -= s.y + 1.9
+    y -= height
     z += s.n
     const ahead = x * sin - z * cos
     out[0] = 1.7 * (x * cos + z * sin) / aspect
     out[1] = 1.7 * (y * up + ahead * down)
-    out[2] = CAMERA.distance + ahead * up - y * down
+    out[2] = distance + ahead * up - y * down
   }
 }
