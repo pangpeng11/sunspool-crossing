@@ -1,6 +1,6 @@
 import { WATER } from '../core/Constants.js'
 import { follow } from '../systems/Camera.js'
-import { ground, home, tether, ROAD_WIDTH } from './Atlas.js'
+import { ground, spans, home, tether, ROAD_WIDTH } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
@@ -90,6 +90,20 @@ export function createCoast(canvas) {
       box(p.x, p.y - height / 2, p.n, p.width, height, p.length,
         p.kind === 'stairs' ? 0x967967 : 0xc3bfb1, p.yaw, p.grade)
       if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH, 0.08, p.length, 0xe5dac2, p.yaw, p.grade)
+    }
+    for (const span of spans) {
+      for (const p of span.pads) {
+        box(p.x, p.y, p.n, p.width, 0.14, p.length, 0xffb426, p.yaw)
+        box(p.x, p.y, p.n, p.width - 0.8, 0.18, p.length - 0.8, 0x29394a, p.yaw)
+      }
+    }
+    for (const p of s.spans) {
+      // Lay the cloth over the road paint, below the pad rim.
+      box(p.x, p.y - 0.04, p.n, p.width, 0.2, p.length, 0xffb426, p.yaw)
+      for (const sign of [-1, 1]) {
+        const d = sign * (p.length / 2 - 6)
+        box(p.x + d * p.sin, p.y + 0.06, p.n + d * p.cos, p.width, 0.04, 0.4, 0x29394a, p.yaw)
+      }
     }
     box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
     box(home.x - 0.87, s.raised ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)

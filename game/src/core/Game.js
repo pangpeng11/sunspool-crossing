@@ -1,7 +1,8 @@
-import { HZ, MAX_STEPS } from './Constants.js'
+import { HZ, MAX_STEPS, TRIKE, WEAVE_TICKS } from './Constants.js'
 import { events } from './EventBus.js'
 import { newRun, changeMode } from './GameState.js'
 import { travel, trikeAction, mountOrPark } from '../gameplay/Travel.js'
+import { cutAt, weave, woven } from '../gameplay/Weave.js'
 import { actionAt, interact } from '../gameplay/Rays.js'
 import { readControls } from '../systems/Input.js'
 import { orbit } from '../systems/Camera.js'
@@ -18,7 +19,19 @@ function prompt(s) {
   if (s.raised) goal = 'Flag raised · Explore the shore'
   else if (s.recovered) goal = 'Back on shore · +5 s'
   const trike = trikeAction(s)
-  return trike ? goal + ' · E · ' + trike : goal
+  const action = trike ? ' · E · ' + trike : ''
+  const cut = cutAt(s, s.parked ? 0 : 32)
+  if (cut && !s.recovered) {
+    const speed = TRIKE.caps[s.panels]
+    if (woven(s, cut)) return cut.name + ' open · ' + speed + ' m/s limit' + action
+    if (!s.panels) return cut.name + ' · No sails left · Take the coast road' + action
+    if (s.speed) return cut.name + (s.parked ? ' · Stop on the pad' : ' · Space · Stop on the gold pad')
+    if (!trike) return cut.name + ' · Bring the trike within 3 m'
+    if (!cutAt(s)) return cut.name + ' · Drive onto the gold pad' + action
+    const hold = s.weaveTicks ? 'Weaving' : 'Hold Q ' + WEAVE_TICKS / HZ + ' s'
+    return cut.name + ' · ' + hold + ' · 1 sail · ' + speed + ' → ' + TRIKE.caps[s.panels - 1] + ' m/s' + action
+  }
+  return goal + action
 }
 
 export function start(canvas, status) {
@@ -52,7 +65,8 @@ export function start(canvas, status) {
           if (actionAt(s)) interact(s)
           else mountOrPark(s)
         }
-        input.use = false
+        weave(s, held.has('KeyQ') && !input.use, input.weave)
+        input.use = input.weave = false
       }
     }
     previous = now

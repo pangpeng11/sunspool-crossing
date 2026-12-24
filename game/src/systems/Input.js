@@ -3,10 +3,10 @@ import { events } from '../core/EventBus.js'
 export function readControls(canvas) {
   const held = new Set()
   const input = {
-    held, use: false, dx: 0, dy: 0,
+    held, use: false, weave: false, dx: 0, dy: 0,
     clear() {
       held.clear()
-      input.use = false
+      input.use = input.weave = false
       input.dx = input.dy = 0
     }
   }
@@ -15,7 +15,10 @@ export function readControls(canvas) {
     if (e.code === 'Escape') events.dispatchEvent(new Event('escape'))
     else if (e.code === 'KeyR') events.dispatchEvent(new Event('restart'))
     else if (e.code === 'KeyE') input.use = true
-    else held.add(e.code)
+    else {
+      if (e.code === 'KeyQ') input.weave = true
+      held.add(e.code)
+    }
   })
   window.addEventListener('keyup', e => held.delete(e.code))
   window.addEventListener('blur', () => events.dispatchEvent(new Event('pause')))

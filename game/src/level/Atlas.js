@@ -18,8 +18,20 @@ const setback = 30
 export const ROAD_WIDTH = 12
 export const ground = []
 
-function slab(center, width, length, kind, yaw = 0, grade = 0) {
-  ground.push({ ...center, width, length, kind, yaw, grade, sin: Math.sin(yaw), cos: Math.cos(yaw) })
+function strip(center, width, length, kind, yaw = 0, grade = 0) {
+  return { ...center, width, length, kind, yaw, grade, sin: Math.sin(yaw), cos: Math.cos(yaw) }
+}
+
+export const spans = cuts.map(([a, , b], i) => {
+  const name = ['Bell Cut', 'Needle Cut', 'Fan Cut'][i]
+  const dx = b.x - a.x, dn = b.n - a.n, yaw = Math.atan2(dx, dn)
+  const center = point(a.x + dx / 2, a.n + dn / 2, a.y)
+  const pads = [a, b].map(lip => strip(lip, 8, 8, 'pad', yaw))
+  return { ...strip(center, 8, Math.hypot(dx, dn), 'span', yaw), name, pads }
+})
+
+function slab(...args) {
+  ground.push(strip(...args))
 }
 
 slab(point(home.x, home.n + 10, home.y), 64, 44, 'shelf')
@@ -75,17 +87,21 @@ for (const [a, b] of [[home, mill], [mill, needle]]) {
   }
 }
 
-export function elevation(x, n, inset = 0, riding = false) {
-  for (const p of ground) {
+export function surface(parts, x, n, inset = 0, riding = false) {
+  for (const p of parts) {
     if (riding && p.kind === 'stairs') continue
     const dx = x - p.x, dn = n - p.n
-    if (Math.abs(dx * p.cos - dn * p.sin) > p.width / 2 - inset) continue
+    if (Math.abs(dx * p.cos - dn * p.sin) > p.width / 2 - inset + 1e-9) continue
     const along = dx * p.sin + dn * p.cos
     if (Math.abs(along) <= p.length / 2 - inset + 1e-9) return p.y + along * p.grade
   }
   return null
 }
 
-export function shore(x, n, inset = 0) {
-  return elevation(x, n, inset) !== null
+export function elevation(x, n, inset = 0, riding = false, built) {
+  return surface(ground, x, n, inset, riding) ?? (built ? surface(built, x, n, inset) : null)
+}
+
+export function shore(x, n, inset = 0, built) {
+  return elevation(x, n, inset, false, built) !== null
 }

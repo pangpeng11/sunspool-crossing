@@ -9,12 +9,14 @@ export function newRun() {
   return {
     ...start, safe: start, heading, yaw: heading, pitch: CAMERA.pitch,
     parked: { ...rig, heading, safe: rig }, panels: 2, speed: 0, bank: 0,
+    spans: [], weaveTicks: 0,
     phase: 'play', confirm: false, freed: false, raised: false,
     ticks: 0, fall: 0, recovered: 0
   }
 }
 
 export function changeMode(s, command) {
+  s.weaveTicks = 0
   if (command === 'pause' && s.phase === 'play') s.phase = 'paused'
   if (command === 'escape') {
     if (s.confirm) s.confirm = false

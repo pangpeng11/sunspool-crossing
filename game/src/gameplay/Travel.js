@@ -20,9 +20,10 @@ export function mountOrPark(s) {
   for (const turn of [90, -90, 0, 180, 45, -45, 135, -135]) {
     const angle = heading + turn * Math.PI / 180
     const px = x + 2.7 * Math.sin(angle), pn = n + 2.7 * Math.cos(angle)
-    if (!shore(px, pn, 1)) continue
+    const height = elevation(px, pn, 1, false, s.spans)
+    if (height === null) continue
     s.parked = { x, n, y, heading, safe }
-    s.safe = { x: px, n: pn, y: elevation(px, pn) }
+    s.safe = { x: px, n: pn, y: height }
     Object.assign(s, s.safe)
     return
   }
@@ -66,14 +67,14 @@ export function travel(s, right, forward, run, brake) {
 
   const x = s.x + Math.sin(s.heading) * distance
   const n = s.n + Math.cos(s.heading) * distance
-  const y = elevation(x, n, 0, !s.parked)
+  const y = elevation(x, n, 0, !s.parked, s.spans)
   if (y === null) {
     s.speed = s.bank = 0
-    if (!s.parked && shore(x, n)) return
+    if (!s.parked && shore(x, n, 0, s.spans)) return
     s.fall = 1
   } else {
     s.y = y
-    if (shore(x, n, 1)) {
+    if (shore(x, n, 1, s.spans)) {
       s.safe.x = x
       s.safe.n = n
       s.safe.y = y
