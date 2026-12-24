@@ -2,7 +2,7 @@ import { CAMERA } from './Constants.js'
 import { home } from '../level/Atlas.js'
 
 export function newRun() {
-  const start = { x: home.x + 2, n: home.n }
+  const start = { ...home, x: home.x + 2 }
   return {
     ...start, safe: start, heading: 0, yaw: 0, pitch: CAMERA.pitch,
     phase: 'play', confirm: false, freed: false, raised: false,

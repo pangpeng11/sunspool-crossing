@@ -1,6 +1,6 @@
 import { WATER } from '../core/Constants.js'
 import { follow } from '../systems/Camera.js'
-import { bank, home, tether } from './Atlas.js'
+import { ground, home, tether, ROAD_WIDTH } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
@@ -43,19 +43,25 @@ export function createCoast(canvas) {
     gl.vertexAttribPointer(index, 3, gl.FLOAT, false, 24, offset)
   }
 
-  // One reusable cube for all of the graybox geometry.
+  // Batch the island instead of uploading each stair and road section separately.
   const corners = Array.from({ length: 8 }, () => new Float32Array(3))
-  const vertices = new Float32Array(36 * 6)
-  let project
-  function box(x, y, north, width, height, depth, color, yaw = 0) {
+  const vertices = new Float32Array(64 * 36 * 6)
+  let project, offset = 0
+  function flush() {
+    gl.bufferData(gl.ARRAY_BUFFER, vertices.subarray(0, offset), gl.DYNAMIC_DRAW)
+    gl.drawArrays(gl.TRIANGLES, 0, offset / 6)
+    offset = 0
+  }
+
+  function box(x, y, north, width, height, depth, color, yaw = 0, grade = 0) {
+    if (offset === vertices.length) flush()
     const sin = Math.sin(yaw), cos = Math.cos(yaw)
     for (let i = 0; i < 8; i++) {
       const dx = (i & 1 ? 0.5 : -0.5) * width
       const dy = (i & 2 ? 0.5 : -0.5) * height
       const dz = (i & 4 ? 0.5 : -0.5) * depth
-      project(corners[i], x + dx * cos - dz * sin, y + dy, -north + dx * sin + dz * cos)
+      project(corners[i], x + dx * cos - dz * sin, y + dy - dz * grade, -north + dx * sin + dz * cos)
     }
-    let offset = 0
     for (let face = 0; face < 6; face++) {
       const shade = light[face] / 255
       for (const i of triangles) {
@@ -66,8 +72,6 @@ export function createCoast(canvas) {
         vertices[offset++] = (color & 255) * shade
       }
     }
-    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW)
-    gl.drawArrays(gl.TRIANGLES, 0, 36)
   }
 
   return s => {
@@ -80,8 +84,13 @@ export function createCoast(canvas) {
     }
     project = follow(s, w / h)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    box(bank.x, WATER - 1, bank.n, 800, 2, 800, 0x397fa6)
-    box(bank.x, WATER / 2, bank.n, bank.width, -WATER, bank.length, 0xc3bfb1)
+    box(0, WATER - 1, 0, 2400, 2, 2400, 0x397fa6)
+    for (const p of ground) {
+      const height = p.y - WATER + Math.abs(p.grade) * p.length / 2
+      box(p.x, p.y - height / 2, p.n, p.width, height, p.length,
+        p.kind === 'stairs' ? 0x967967 : 0xc3bfb1, p.yaw, p.grade)
+      if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH, 0.08, p.length, 0xe5dac2, p.yaw, p.grade)
+    }
     box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
     box(home.x - 0.87, s.raised ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)
     box(tether.x, 0.65, tether.n, 0.36, 1.3, 0.36, 0x29394a)
@@ -91,5 +100,6 @@ export function createCoast(canvas) {
       box(tether.x, 4.8, tether.n, 0.78, 0.54, 1.9, 0x4c7698)
     }
     drawCourier(box, s)
+    flush()
   }
 }

@@ -1,5 +1,5 @@
 import { HZ, WALK, RUN, WATER } from '../core/Constants.js'
-import { shore } from '../level/Atlas.js'
+import { elevation, shore } from '../level/Atlas.js'
 
 export function walk(s, right, forward, run) {
   if (s.fall) {
@@ -20,13 +20,19 @@ export function walk(s, right, forward, run) {
   s.heading = s.yaw + Math.atan2(right, forward)
   s.x += Math.sin(s.heading) * distance
   s.n += Math.cos(s.heading) * distance
-  if (!shore(s.x, s.n)) s.fall = 1
-  else if (shore(s.x, s.n, 1)) {
+  const y = elevation(s.x, s.n)
+  if (y === null) {
+    s.fall = 1
+    return
+  }
+  s.y = y
+  if (shore(s.x, s.n, 1)) {
     s.safe.x = s.x
     s.safe.n = s.n
+    s.safe.y = y
   }
 }
 
 export function fallHeight(s) {
-  return -4.9 * (s.fall / HZ) ** 2
+  return s.y - 4.9 * (s.fall / HZ) ** 2
 }
