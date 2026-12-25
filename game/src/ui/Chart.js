@@ -159,6 +159,9 @@ export function createChart(svg, pin) {
       svg.setAttribute('class', open ? 'full' : '')
       svg.setAttribute('viewBox', open ? '-890 -490 1510 960' : '-490 -490 980 1160')
       markers.forEach(node => node.setAttribute('tabindex', open ? 0 : -1))
+      // Start the keyboard on the pinned site, and don't leave it on a hidden one.
+      if (open) markers[names.indexOf(s.pin)].focus()
+      else if (svg.contains(document.activeElement)) document.activeElement.blur()
       position('cloth', open ? 'translate(-809 -39) scale(.85)' : 'translate(335 612) scale(1.55)')
     }
     const state = [s.pin, !!s.parked, s.spans.map(p => p.name), s.loftTaken, s.freed].join('|')

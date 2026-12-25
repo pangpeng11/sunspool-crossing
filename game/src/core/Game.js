@@ -21,14 +21,26 @@ function progressText(s) {
   return count + (ticks / HZ).toFixed(2) + ' s · ' + award + ' · ' + bridges + (bridges === 1 ? ' bridge' : ' bridges')
 }
 
+// A rider can't release or raise. Say so before they hunt for the button.
+function arrival(s) {
+  if (s.parked || s.result) return null
+  const goals = s.freed.length === tethers.length ? [home] : tethers.filter(p => !s.freed.includes(p.name))
+  const goal = goals.find(p => Math.hypot(s.x - p.x, s.n - p.n) <= 12)
+  if (!goal) return null
+  const then = goal === home ? 'raise the flag' : 'release the ' + goal.name + ' ray'
+  return (s.speed ? 'Space · Stop, then E to park' : 'E · Park trike') + ', then ' + then
+}
+
 function prompt(s) {
   if (s.confirm) return 'Start over? Press R again or Esc to cancel'
   if (s.phase === 'paused') return 'Paused · Esc resume · R restart'
-  if (s.phase === 'finished') return 'Flag raised · R restart · Esc explore'
+  if (s.phase === 'finished') return 'Flag raised · Pennant ' + (s.result.pennant ? 'earned' : 'missed') + ' · R restart · Esc explore'
   if (s.fall) return 'Overboard!'
   const site = actionAt(s)
   if (site === home) return 'E · Raise the flag'
   if (site) return 'E · Release the ' + site.name + ' ray'
+  const near = arrival(s)
+  if (near) return near
   const trike = trikeAction(s)
   const action = trike ? ' · E · ' + trike : ''
   const loft = loftStatus(s)
@@ -40,13 +52,14 @@ function prompt(s) {
     const speed = TRIKE.caps[s.panels]
     if (woven(s, cut)) return cut.name + ' open · ' + speed + ' m/s limit' + action
     if (!s.panels) return cut.name + ' · No sails left · Take the coast road' + action
-    if (s.speed) return cut.name + (s.parked ? ' · Stop on the pad' : ' · Space · Stop on the gold pad')
-    if (!trike) return cut.name + ' · Bring the trike within 3 m'
-    if (!cutAt(s)) return cut.name + ' · Drive onto the gold pad' + action
+    const cost = ' · 1 sail · ' + speed + ' → ' + TRIKE.caps[s.panels - 1] + ' m/s'
+    if (s.speed) return cut.name + cost + (s.parked ? ' · Stop on the pad' : ' · Space · Stop on the gold pad')
+    if (!trike) return cut.name + cost + ' · Bring the trike within 3 m'
+    if (!cutAt(s)) return cut.name + cost + ' · Drive onto the gold pad' + action
     const hold = s.weaveTicks ? 'Weaving' : 'Hold Q ' + WEAVE_TICKS / HZ + ' s'
-    return cut.name + ' · ' + hold + ' · 1 sail · ' + speed + ' → ' + TRIKE.caps[s.panels - 1] + ' m/s' + action
+    return cut.name + ' · ' + hold + cost + action
   }
-  if (s.result) return 'Flag raised · Explore the shore' + action
+  if (s.result) return 'Flag raised · Explore the shore · Esc then R restarts' + action
   if (s.recovered) return 'Back on shore · +5 s' + action
   const remaining = tethers.filter(p => !s.freed.includes(p.name)).map(p => p.name)
   const goal = remaining.length ? 'Free the rays · ' + remaining.join(', ') : 'Return to the red flag at Hem Harbor'
