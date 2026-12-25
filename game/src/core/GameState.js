@@ -13,7 +13,7 @@ export function newRun() {
     roll: 0, corner: 0, steer: 0, dive: 0, wake: [], stride: 0, sway: 0,
     spans: [], weaveTicks: 0, loftTaken: false, pin: 'Bell',
     phase: 'play', confirm: false, freed: [], signalHeading: 0, result: null,
-    ticks: 0, fall: 0, recovered: 0
+    ticks: 0, fall: 0, recovered: 0, clock: 0, released: {}, raisedAt: 0
   }
 }
 

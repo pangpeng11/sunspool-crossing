@@ -1,5 +1,6 @@
 import { TRIKE } from '../core/Constants.js'
 import { ground, roads, trails, sites, spans, tethers, mill, planRoute } from '../level/Atlas.js'
+import { silhouettes } from '../level/Flock.js'
 import { woven } from '../gameplay/Weave.js'
 
 const degrees = angle => angle * 180 / Math.PI
@@ -41,7 +42,8 @@ const symbols = {
 
 function landmark([name, p], i) {
   const side = p.x < 0 ? -1 : 1
-  const tail = ['q12 13 0 21', 'l7 12 -9 11', 'q-14 6 0 21'][i]
+  const ray = silhouettes[i]?.map(shape => [-1, 1].map(side =>
+    'M' + shape.map(([u, f]) => side * u * 17 + ' ' + f * -14).join('L') + 'Z').join('')).join('')
   return `<g id="site${i}" role="button" aria-label="Pin ${name}" transform="${move(p)}">
     <g class="symbol">
       <circle r="31" fill="${ink}" stroke="#fff5dc" stroke-width="4"/>
@@ -49,9 +51,8 @@ function landmark([name, p], i) {
     </g>
     <text class="detail" x="${side * 60}" y="${p === mill ? 61 : 12}" text-anchor="${side < 0 ? 'end' : 'start'}"
       stroke="#10364c" stroke-width="8" paint-order="stroke" font-size="30">${name}</text>
-    ${tail ? `<g id="ray${i}" transform="translate(${side * 94} 48)" fill="#89f4da">
-      <path d="M-29 -10Q-12 -6 0 -15Q12 -6 29 -10L0 10Z"/>
-      <path d="M0 7${tail}" fill="none" stroke="#89f4da" stroke-width="5"/>
+    ${ray ? `<g id="ray${i}" transform="translate(${side * 94} 48)" fill="#89f4da">
+      <path d="${ray}"/>
     </g>` : ''}
   </g>`
 }

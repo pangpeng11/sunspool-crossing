@@ -81,6 +81,7 @@ export function start(canvas, status, progress) {
       ticks = Math.max(0, ticks - count)
       for (let i = 0; i < count && s.phase === 'play'; i++) {
         if (s.fall) input.clear()
+        s.clock++
         travel(s, held.has('KeyD') - held.has('KeyA'), held.has('KeyW') - held.has('KeyS'),
           held.has('ShiftLeft') || held.has('ShiftRight'), held.has('Space'))
         if (input.use && !interact(s) && !takeSail(s)) mountOrPark(s)
@@ -89,6 +90,8 @@ export function start(canvas, status, progress) {
         input.use = input.weave = false
       }
     }
+    // The flock keeps flying behind the finished card.
+    if (s.phase === 'finished') s.clock += Math.min(MAX_STEPS, Math.max(0, now - previous) * HZ / 1000)
     previous = now
     chart(s)
     if (s.phase === 'map') {

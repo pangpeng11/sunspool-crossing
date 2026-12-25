@@ -1,7 +1,7 @@
 import { HZ, WATER } from '../core/Constants.js'
-import { rayPose } from '../gameplay/Rays.js'
+import { drawFlock } from './Flock.js'
 import { follow } from '../systems/Camera.js'
-import { ground, spans, home, bell, needle, fans, mill, loft, tethers, ROAD_WIDTH } from './Atlas.js'
+import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
@@ -525,13 +525,7 @@ export function createCoast(canvas) {
     }
     box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
     box(home.x - 0.87, s.result ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)
-    for (const p of tethers) {
-      box(p.x, p.y + 0.65, p.n, 0.36, 1.3, 0.36, 0x29394a)
-      const { x, y, n, yaw, tethered } = rayPose(s, p)
-      if (tethered) box(x, p.y + 3, n, 0.07, 3.6, 0.07, 0x29394a)
-      box(x, y, n, 3.4, 0.23, 1, 0x2f526e, yaw)
-      box(x, y, n, 0.78, 0.54, 1.9, 0x4c7698, yaw)
-    }
+    drawFlock(s, project, corners, box, quad)
     drawCourier(s, project, corners, solid, quad)
     flush()
   }
