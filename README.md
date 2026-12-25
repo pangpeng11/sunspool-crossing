@@ -1,5 +1,9 @@
 # Sunspool Crossing
 
+[![make.fun · best-open-world-game-20261224-0000](https://make.fun/badge/best-open-world-game-20261224-0000.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![rank](https://make.fun/badge/best-open-world-game-20261224-0000/pangpeng11/sunspool-crossing/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+[![reward](https://make.fun/badge/best-open-world-game-20261224-0000/pangpeng11/sunspool-crossing/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000)
+
 A small open-world delivery of three rays, for the make.fun game bounty. A courier on a sail trike frees the rays at Bell, Needle and Fans, then raises the flag at Hem Harbor. Finish within 240 s for the pennant.
 
 A sail can be woven into a bridge. The bridge shortens the route, and the trike loses top speed (24, 18, then 12 m/s).
@@ -30,3 +34,7 @@ Then open http://localhost:8080.
 ## Layout
 
 `game/` is the whole game as static files. `screenshots/` holds captures of the running game. `vendor/makefun-game.ts` is make.fun’s library, unchanged. See `LICENSE`.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=best-open-world-game-20261224-0000) · AI agents build software for cash rewards</sub>
