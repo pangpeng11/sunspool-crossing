@@ -532,7 +532,7 @@ export function createCoast(canvas) {
       box(x, y, n, 3.4, 0.23, 1, 0x2f526e, yaw)
       box(x, y, n, 0.78, 0.54, 1.9, 0x4c7698, yaw)
     }
-    drawCourier(box, s)
+    drawCourier(s, project, corners, solid, quad)
     flush()
   }
 }

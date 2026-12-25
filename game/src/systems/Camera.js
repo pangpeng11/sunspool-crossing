@@ -43,7 +43,26 @@ function tilt(s) {
   let pitch = s.pitch
   if (!s.parked && s.panels) {
     const side = Math.sin(s.yaw - s.heading)
-    pitch = Math.max(pitch, 0.48 * (s.panels === 2 ? Math.abs(side) : side))
+    pitch = Math.max(pitch, 0.77 * (s.panels === 2 ? Math.abs(side) : side))
+  }
+  // On foot the eye can pass as close as the wingtip. Lift over the sail
+  // instead of collapsing the boom into the courier after dismount.
+  const rig = s.parked
+  if (rig && s.panels && Math.hypot(s.x - rig.x, s.n - rig.n) < 11) {
+    const sin = Math.sin(rig.heading), cos = Math.cos(rig.heading)
+    const dx = Math.sin(s.yaw), dn = Math.cos(s.yaw)
+    function clear(u, v, height) {
+      const x = s.x - rig.x - u * cos - v * sin, n = s.n - rig.n + u * sin - v * cos
+      const along = x * dx + n * dn, across = Math.abs(x * dn - n * dx)
+      if (along <= 0 || across >= 1.8) return
+      const lift = Math.atan2(rig.y + height - s.y, Math.max(0.85, along - 0.35))
+      pitch = Math.max(pitch, lift * ease(1 - across / 1.8) * ease(Math.min(1, along)))
+    }
+    for (let i = 0; i < s.panels; i++) {
+      const side = i ? 1 : -1
+      clear(1.36 * side, 0, 1.65)
+      clear(2.06 * side, -0.85, 0.9)
+    }
   }
   // Look over the edge during a fall, then ease back to the player's orbit.
   const ticks = s.fall || Math.max(0, s.recovered - HZ / 3)
@@ -96,15 +115,6 @@ function place(s, extension) {
   block(home.x, home.n, 0.13, 0.13, home.y, home.y + 4)
   for (const p of tethers) {
     if (!s.freed.includes(p.name)) block(p.x, p.n, 0.07, 0.07, p.y, p.y + 4.8)
-  }
-  const rig = s.parked
-  if (rig && s.panels) {
-    const sin = Math.sin(rig.heading), cos = Math.cos(rig.heading)
-    for (let i = 0; i < s.panels; i++) {
-      const side = i === 0 ? -1 : 1
-      block(rig.x + side * cos - 0.7 * sin, rig.n - side * sin - 0.7 * cos,
-        0.6, 0.2, rig.y + 0.65, rig.y + 2.55, sin, cos)
-    }
   }
   s.boom = distance
   s.aim = hood + rise * distance
