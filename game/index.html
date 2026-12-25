@@ -6,36 +6,200 @@
 <title>Sunspool Crossing</title>
 <meta name="description" content="Free three rays with a courier and a sail trike, weave sails into bridges, and raise the harbor flag.">
 <style>
-  body { margin: 0; background: #13273a; color: white; font: 16px system-ui; }
+  :root {
+    --ink: #102b42; --paper: #fff5dc; --gold: #ffc43b; --coral: #ff5639;
+    --teal: #18737b; --panel: rgba(16, 43, 66, .88); --panel2: rgba(16, 54, 76, .92);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #13273a; color: var(--paper); font: 16px system-ui; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
-  p { position: fixed; left: 50%; transform: translateX(-50%); margin: 0;
-      box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px);
-      background: #13273af2; padding: 10px 18px; pointer-events: none; text-align: center; }
-  #status { top: 24px; font-weight: 600; font-size: 20px;
-      max-width: calc(100vw - 2 * min(19vw, 232px) - 56px); }
-  #progress { bottom: 72px; font-variant-numeric: tabular-nums; }
-  #controls { bottom: 24px; }
-  #chart { position: fixed; top: 20px; right: 20px; width: min(19vw, 232px); background: #10364c;
-    fill: #fff5dc; font: 600 23px system-ui; pointer-events: none; border: 2px solid #fff0ca; }
-  #chart.full { inset: 0; width: 100vw; height: 100vh; border: 0; pointer-events: auto; }
-  #chart.full ~ p, #chart.full .compact, #chart:not(.full) .detail { display: none; }
+  .card { background: var(--panel); border: 2px solid rgba(255, 240, 202, .85);
+    border-radius: 14px; box-shadow: 0 6px 24px rgba(8, 24, 40, .35); }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #chart.full ~ #hud, #chart.full ~ #pause, #chart.full ~ #finish { display: none; }
+
+  /* Objective card, top left */
+  #objective { position: absolute; top: 18px; left: 18px; padding: 12px 16px 11px; max-width: 320px; }
+  #objective h1 { margin: 0 0 2px; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); }
+  #objective .next { font-size: 17px; font-weight: 650; line-height: 1.3; }
+  #rays { display: flex; gap: 8px; margin-top: 9px; }
+  .ray { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 7px; border-radius: 999px;
+    border: 1.5px solid rgba(255, 245, 220, .45); font-size: 13.5px; font-weight: 600; opacity: .92; }
+  .ray svg { width: 17px; height: 13px; fill: #89f4da; }
+  .ray.free { background: var(--teal); border-color: var(--gold); opacity: 1; }
+  .ray .tick { display: none; color: var(--gold); font-weight: 800; }
+  .ray.free .tick { display: inline; }
+
+  /* Clock / pennant chip, top center */
+  #progress { position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+    margin: 0; padding: 8px 18px; border-radius: 999px; font-weight: 650;
+    font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #progress b { color: var(--gold); }
+
+  /* Speed / sails gauge, bottom left */
+  #gauge { position: absolute; left: 18px; bottom: 18px; padding: 11px 16px; min-width: 188px;
+    transition: opacity .25s; }
+  #gauge .speed { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  #gauge .speed small { font-size: 14px; font-weight: 600; opacity: .8; }
+  #gauge .bar { height: 7px; margin: 8px 0 7px; border-radius: 99px; background: rgba(255,245,220,.22); overflow: hidden; }
+  #gauge .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--teal), var(--gold)); border-radius: 99px; }
+  #gauge .sails { font-size: 13.5px; font-weight: 600; display: flex; justify-content: space-between; gap: 14px; }
+  #gauge .sails .icons { letter-spacing: 3px; color: var(--gold); }
+  #gauge .sails .icons .spent { color: rgba(255,245,220,.3); }
+
+  /* Contextual action prompt, bottom center */
+  #status { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+    margin: 0; padding: 11px 22px; border-radius: 999px; font-size: 17.5px; font-weight: 650;
+    text-align: center; max-width: calc(100vw - 32px); }
+  #status .key { display: inline-block; min-width: 26px; padding: 1px 7px; margin: 0 2px;
+    background: var(--paper); color: var(--ink); border-radius: 6px; border-bottom: 3px solid #c9b98a;
+    font-weight: 800; font-size: 15px; vertical-align: 1px; }
+
+  /* Controls hint, small corner, collapsible */
+  #controls { position: absolute; right: 18px; bottom: 18px; pointer-events: auto; padding: 8px 14px;
+    font-size: 13px; max-width: 300px; }
+  #controls summary { cursor: pointer; font-weight: 700; letter-spacing: .06em; }
+  #controls summary:focus-visible, button:focus-visible { outline: 3px solid #8ee5d1; outline-offset: 2px; }
+  #controls div { margin-top: 7px; line-height: 1.75; opacity: .95; }
+  #controls .key { display: inline-block; min-width: 22px; text-align: center; padding: 0 5px;
+    background: rgba(255,245,220,.16); border: 1px solid rgba(255,245,220,.4);
+    border-bottom-width: 3px; border-radius: 5px; font-weight: 700; font-size: 12px; }
+
+  /* Chart / minimap frame */
+  #chart { position: fixed; top: 18px; right: 18px; width: min(19vw, 232px); background: var(--panel2);
+    fill: var(--paper); font: 600 23px system-ui; pointer-events: none;
+    border: 2px solid rgba(255, 240, 202, .85); border-radius: 14px;
+    box-shadow: 0 6px 24px rgba(8, 24, 40, .35); }
+  #chart.full { inset: 0; width: 100vw; height: 100vh; border: 0; border-radius: 0; pointer-events: auto; }
+  #chart.full .compact, #chart:not(.full) .detail { display: none; }
   #chart [role=button] { cursor: pointer; }
   #chart [role=button]:is(:hover, :focus) circle { stroke: white; stroke-width: 8; }
   #chart:not(.full) .symbol { transform: scale(1.32); }
   #chart:not(.full) #route { stroke-width: 22; }
   #chart [role=button]:focus-visible circle { stroke: #8ee5d1; stroke-width: 14; }
-  @media (max-width: 700px) {
-    #chart:not(.full) { top: 8px; right: 8px; width: 180px; }
-    #status { top: 232px; font-size: 17px; max-width: calc(100vw - 16px); }
-    #progress { bottom: 100px; font-size: 14px; }
-    #controls { bottom: 8px; font-size: 13px; }
+
+  /* Pause + completion overlays */
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(9, 26, 42, .55); backdrop-filter: blur(3px); z-index: 5; padding: 16px; }
+  .overlay.open { display: flex; }
+  .sheet { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+    padding: 28px 34px 26px; border-radius: 20px; text-align: center;
+    background: linear-gradient(180deg, rgba(20, 58, 86, .97), rgba(13, 40, 62, .97)); }
+  .sheet .kicker { letter-spacing: .22em; text-transform: uppercase; font-size: 12.5px; color: var(--gold); font-weight: 700; }
+  .sheet h2 { margin: 4px 0 6px; font-size: 34px; }
+  .sheet .recap { font-size: 16.5px; line-height: 1.45; opacity: .95; }
+  .sheet .stats { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 4px; }
+  .sheet .stat { border: 1.5px solid rgba(255,245,220,.4); border-radius: 12px; padding: 8px 16px; min-width: 104px; }
+  .sheet .stat b { display: block; font-size: 21px; color: var(--gold); font-variant-numeric: tabular-nums; }
+  .sheet .stat span { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .85; }
+  .sheet .groups { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 26px; text-align: left;
+    margin: 18px auto 6px; max-width: 470px; font-size: 14.5px; line-height: 2; }
+  .sheet .groups h3 { margin: 8px 0 0; font-size: 12.5px; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--gold); }
+  .sheet .key { display: inline-block; min-width: 24px; text-align: center; padding: 0 6px; margin-right: 7px;
+    background: var(--paper); color: var(--ink); border-radius: 6px; border-bottom: 3px solid #c9b98a;
+    font-weight: 800; font-size: 13px; }
+  .sheet .buttons { display: flex; gap: 12px; justify-content: center; margin-top: 22px; flex-wrap: wrap; }
+  .sheet button { pointer-events: auto; cursor: pointer; font: 700 16.5px system-ui;
+    padding: 12px 30px; border-radius: 999px; border: 2px solid var(--gold);
+    background: var(--gold); color: var(--ink); }
+  .sheet button.ghost { background: transparent; color: var(--paper); border-color: rgba(255,245,220,.65); }
+  .sheet button:hover { filter: brightness(1.08); }
+  .sheet .confirm { margin-top: 12px; color: #ffb59d; font-weight: 650; min-height: 1.2em; }
+
+  @media (max-width: 760px) {
+    #chart:not(.full) { top: 10px; right: 10px; width: 150px; }
+    #objective { top: 10px; left: 10px; max-width: 62vw; padding: 9px 12px; }
+    #objective .next { font-size: 15px; }
+    #progress { top: auto; bottom: 118px; font-size: 14px; }
+    #gauge { left: 10px; bottom: 10px; min-width: 150px; padding: 8px 12px; }
+    #gauge .speed { font-size: 23px; }
+    #status { bottom: 74px; font-size: 15px; padding: 9px 16px; }
+    #controls { display: none; }
+    .sheet { padding: 20px 18px; }
+    .sheet .groups { grid-template-columns: 1fr; }
   }
 </style>
-<canvas aria-label="Sunspool Crossing" aria-describedby="controls status progress"></canvas>
+<canvas aria-label="Sunspool Crossing" aria-describedby="status objective progress"></canvas>
 <svg id="chart" aria-label="North-up chart. Press M to open or close."></svg>
-<p id="status" role="status"></p>
-<p id="progress" role="timer"></p>
-<p id="controls">WASD walk · Shift run · W drive · A/D steer · S brake/reverse · Space stop · E use · Q weave · M map · Drag to look · Esc pause</p>
+
+<div id="hud">
+  <section id="objective" class="card" aria-label="Objective">
+    <h1>Sunspool Crossing</h1>
+    <div class="next" id="objective-next">Free the three rays</div>
+    <div id="rays"></div>
+  </section>
+  <p id="progress" class="card" role="timer"></p>
+  <section id="gauge" class="card" aria-label="Speed and sails">
+    <div class="speed"><span id="speed">0</span> <small>m/s</small></div>
+    <div class="bar"><i id="speed-bar"></i></div>
+    <div class="sails"><span class="icons" id="sail-icons"></span><span id="sail-note"></span></div>
+  </section>
+  <p id="status" class="card" role="status"></p>
+  <details id="controls" class="card">
+    <summary>Controls</summary>
+    <div>
+      <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> walk / drive<br>
+      <span class="key">Shift</span> run &nbsp; <span class="key">Space</span> stop<br>
+      <span class="key">E</span> use &nbsp; <span class="key">Q</span> hold to weave<br>
+      <span class="key">M</span> chart &nbsp; drag to look<br>
+      <span class="key">Esc</span> pause
+    </div>
+  </details>
+</div>
+
+<div id="pause" class="overlay" role="dialog" aria-modal="true" aria-labelledby="pause-title">
+  <div class="sheet card">
+    <div class="kicker">Paused</div>
+    <h2 id="pause-title">Sunspool Crossing</h2>
+    <div class="recap" id="pause-recap"></div>
+    <div class="stats">
+      <div class="stat"><b id="pause-rays">0/3</b><span>rays free</span></div>
+      <div class="stat"><b id="pause-clock">0 s</b><span>clock</span></div>
+      <div class="stat"><b id="pause-sails">2</b><span>sails left</span></div>
+    </div>
+    <div class="groups">
+      <div>
+        <h3>Move</h3>
+        <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> walk / steer<br>
+        <span class="key">Shift</span> run<br>
+        <span class="key">Space</span> brake to a stop<br>
+        Drag mouse to look around
+      </div>
+      <div>
+        <h3>Act</h3>
+        <span class="key">E</span> mount · park · release<br>
+        <span class="key">Q</span> hold: weave a bridge<br>
+        <span class="key">M</span> chart &amp; pin a route<br>
+        <span class="key">Esc</span> pause / resume
+      </div>
+    </div>
+    <div class="buttons">
+      <button id="resume" type="button">Resume</button>
+      <button id="restart" type="button" class="ghost">Restart run</button>
+    </div>
+    <div class="confirm" id="pause-confirm"></div>
+  </div>
+</div>
+
+<div id="finish" class="overlay" role="dialog" aria-modal="true" aria-labelledby="finish-title">
+  <div class="sheet card">
+    <div class="kicker">Hem Harbor</div>
+    <h2 id="finish-title">Flag raised</h2>
+    <div class="recap" id="finish-recap"></div>
+    <div class="stats">
+      <div class="stat"><b id="finish-time">–</b><span>time</span></div>
+      <div class="stat"><b id="finish-pennant">–</b><span>pennant</span></div>
+      <div class="stat"><b id="finish-bridges">–</b><span>bridges</span></div>
+    </div>
+    <div class="buttons">
+      <button id="again" type="button">Sail again</button>
+      <button id="explore" type="button" class="ghost">Keep exploring</button>
+    </div>
+    <div class="confirm" id="finish-confirm"></div>
+  </div>
+</div>
+
 <script type="module" src="./src/main.js"></script>
 </html>

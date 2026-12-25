@@ -66,7 +66,30 @@ function prompt(s) {
   return goal + action
 }
 
+const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+// Dress the plain prompt text with key caps: "E · Park" -> [E] Park.
+function dress(text) {
+  return esc(text)
+    .replace(/\b(Hold Q|Space|Esc|Shift|E|Q|R|M)\b(?= ·| |$| again| resume| restart| explore| to| \d)/g,
+      '<span class="key">$1</span>')
+    .replace(/ · /g, ' · ')
+}
+
 export function start(canvas, status, progress) {
+  const el = id => document.getElementById(id)
+  const raysEl = el('rays'), nextEl = el('objective-next')
+  const speedEl = el('speed'), barEl = el('speed-bar'), gaugeEl = el('gauge')
+  const sailIcons = el('sail-icons'), sailNote = el('sail-note')
+  const pauseEl = el('pause'), finishEl = el('finish')
+  const rayPath = 'M1 11Q7 3 12 6Q17 3 23 11Q16 9 12 13Q8 9 1 11Z'
+  raysEl.innerHTML = tethers.map(p =>
+    `<span class="ray" data-ray="${p.name}"><svg viewBox="0 0 24 14"><path d="${rayPath}"/></svg>${p.name}<span class="tick">✓</span></span>`).join('')
+  const fire = name => events.dispatchEvent(new Event(name))
+  el('resume').addEventListener('click', () => fire('escape'))
+  el('restart').addEventListener('click', () => fire('restart'))
+  el('again').addEventListener('click', () => fire('restart'))
+  el('explore').addEventListener('click', () => fire('escape'))
+  let shownPhase = '', shownConfirm = null
   const draw = createCoast(canvas)
   const input = readControls(canvas)
   const { held } = input
@@ -135,9 +158,62 @@ export function start(canvas, status, progress) {
       return
     }
     const text = prompt(s)
-    if (status.textContent !== text) status.textContent = text
+    if (status.dataset.text !== text) { status.dataset.text = text; status.innerHTML = dress(text) }
     const score = progressText(s)
-    if (progress.textContent !== score) progress.textContent = score
+    if (progress.dataset.text !== score) {
+      progress.dataset.text = score
+      progress.innerHTML = esc(score).replace(/(\d+(?:\.\d+)? s)/, '<b>$1</b>')
+    }
+    // Objective card + gauge, refreshed only when their values change.
+    const remaining = tethers.filter(p => !s.freed.includes(p.name)).map(p => p.name)
+    const next = s.result ? 'Flag raised at Hem Harbor'
+      : remaining.length ? 'Free the rays · ' + remaining.join(', ')
+      : 'Return to the red flag at Hem Harbor'
+    if (nextEl.textContent !== next) nextEl.textContent = next
+    for (const chip of raysEl.children) {
+      chip.classList.toggle('free', s.freed.includes(chip.dataset.ray))
+    }
+    const riding = !s.parked
+    const speed = Math.abs(riding ? s.speed : s.walkSpeed || 0)
+    const cap = riding ? TRIKE.caps[s.panels] : 8
+    speedEl.textContent = speed.toFixed(0)
+    barEl.style.width = Math.min(100, speed / cap * 100) + '%'
+    gaugeEl.style.opacity = riding ? 1 : 0.82
+    const sailKey = s.panels + '/' + riding
+    if (sailIcons.dataset.key !== sailKey) {
+      sailIcons.dataset.key = sailKey
+      sailIcons.innerHTML = [0, 1].map(i =>
+        `<span class="${i < s.panels ? '' : 'spent'}">▲</span>`).join('')
+      sailNote.textContent = riding
+        ? s.panels + (s.panels === 1 ? ' sail' : ' sails') + ' · cap ' + cap + ' m/s'
+        : 'on foot'
+    }
+    // Pause / completion sheets.
+    if (s.phase !== shownPhase || s.confirm !== shownConfirm) {
+      const was = shownPhase
+      shownPhase = s.phase
+      shownConfirm = s.confirm
+      pauseEl.classList.toggle('open', s.phase === 'paused')
+      finishEl.classList.toggle('open', s.phase === 'finished')
+      if (s.phase === 'paused') {
+        el('pause-recap').textContent = next + '. A sail woven into a bridge shortens the road and lowers your top speed.'
+        el('pause-rays').textContent = s.freed.length + '/' + tethers.length
+        el('pause-clock').textContent = Math.floor(s.ticks / HZ) + ' s'
+        el('pause-sails').textContent = s.panels
+        if (was !== 'paused') el('resume').focus()
+      }
+      if (s.phase === 'finished' && s.result) {
+        el('finish-recap').textContent = 'All three rays circle over Hem Harbor. ' +
+          (s.result.pennant ? 'Inside the pennant time.' : 'The pennant slipped away this run.')
+        el('finish-time').textContent = (s.result.ticks / HZ).toFixed(1) + ' s'
+        el('finish-pennant').textContent = s.result.pennant ? 'Earned' : 'Missed'
+        el('finish-bridges').textContent = s.result.bridges
+        if (was !== 'finished') el('again').focus()
+      }
+    }
+    const confirmText = s.confirm ? 'Start over? Press restart again, or Esc to cancel.' : ''
+    if (el('pause-confirm').textContent !== confirmText) el('pause-confirm').textContent = confirmText
+    if (el('finish-confirm').textContent !== confirmText) el('finish-confirm').textContent = confirmText
     draw(renderState(Math.min(1, ticks)))
     requestAnimationFrame(frame)
   }

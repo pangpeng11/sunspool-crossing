@@ -145,8 +145,19 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
     const band = (a, b, color) => paint([[-1, a], [1, a], [1, b], [-1, b]], color)
     const fog = lighting.fog.color
-    const stops = [[-2, fog], [0.05, fog], [0.3, 0xa9d8f2], [3, 0x74b4e6]]
-    for (let i = 1; i < stops.length; i++) band(horizon + stops[i - 1][0], horizon + stops[i][0], stops[i][1])
+    // Smooth elevation gradient: many thin steps, no hard horizontal lines
+    // glued to the screen. Anchored to the true horizon, so it moves only
+    // as the sky itself should when the camera pitches.
+    const mixc = (a, b, t) => [16, 8, 0].reduce((v, sh) =>
+      v | Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * t) << sh, 0)
+    const stops = [[-2, fog], [0.05, fog], [0.3, 0xa9d8f2], [1.2, 0x74b4e6]]
+    for (let i = 1; i < stops.length; i++) {
+      const [a0, c0] = stops[i - 1], [a1, c1] = stops[i], steps = 28
+      for (let j = 0; j < steps; j++) {
+        band(horizon + a0 + (a1 - a0) * j / steps,
+          horizon + a0 + (a1 - a0) * (j + 1) / steps, mixc(c0, c1, (j + 0.5) / steps))
+      }
+    }
     const blob = (p, rx, ry, color, alpha) => {
       for (let i = 0; i < 12; i += 2) {
         const at = j => [p[0] + rx * Math.cos(j * Math.PI / 6), p[1] + ry * Math.sin(j * Math.PI / 6)]
@@ -158,11 +169,24 @@ export function createScenery(project, corners, box, quad, lighting) {
     const elevation = Math.atan2(ky, Math.hypot(kx, kz))
     const sun = far(bearing, 4000 * Math.tan(elevation))
     if (sun) for (const [r, a] of [[0.16, 0.18], [0.09, 0.35], [0.055, 1]]) blob(sun, r, r * 1.7, 0xfff0b8, a)
-    // Screen-print cloud bands: long flat cream and pale-blue strata.
-    for (let i = 0; i < 6; i++) {
-      const h = horizon + 0.18 + i * 0.16, w = 0.5 + 0.45 * hash(i + 3)
-      const cx = Math.sin(i * 2.4 + s.yaw) * 0.7
-      blob([cx, h], w, 0.035 + 0.02 * hash(i), i % 2 ? 0xf6ead8 : 0xdceef8, 0.75)
+    // Screen-print cloud strata, anchored in the world: long flat cream and
+    // pale-blue ribbons at fixed bearings and heights on a far ring. They
+    // parallax and turn with the world instead of sliding across the screen
+    // locked to the camera, which read as illogical horizontal lines.
+    for (let i = 0; i < 16; i++) {
+      const bearing = i * Math.PI / 8 + hash(i + 7) * 0.3
+      const far2 = 850 + 250 * hash(i + 3), height = 130 + 170 * hash(i + 5)
+      const half = 150 + 190 * hash(i + 9), thick = 7 + 9 * hash(i + 11)
+      const cx = far2 * Math.sin(bearing), cn = far2 * Math.cos(bearing)
+      const tx = Math.cos(bearing), tn = -Math.sin(bearing) // tangent along the ring
+      const at = (u, v) => [cx + tx * u, height + v, cn + tn * u]
+      // Tapered ribbon: pointed ends, fuller middle, slight sag.
+      const pts = [[-half, 0], [-half * 0.45, thick], [half * 0.45, thick * 0.8], [half, 0],
+        [half * 0.45, -thick * 0.7], [-half * 0.45, -thick * 0.9]]
+      for (let k = 1; k < pts.length - 1; k++) {
+        flat([at(...pts[0]), at(...pts[k]), at(...pts[k + 1]), at(...pts[k + 1])],
+          i % 2 ? 0xf6ead8 : 0xdceef8, 0.66)
+      }
     }
   }
 
