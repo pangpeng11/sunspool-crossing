@@ -196,9 +196,9 @@ export function createScenery(project, corners, box, quad, lighting) {
 
   function land(s) {
     for (const q of litter) {
-      if (!near(s, q, 110)) continue
+      if (!near(s, q, 75)) continue
       const { x, y, n, k } = q, r = 0.5 + 2.5 * hash(k + 1)
-      disc(x, y + 0.05 + 0.02 * hash(k), n, r, r * 0.7, k % 2 ? 0x9c5a3c : 0xffd9a0, 0.22)
+      disc(x, y + 0.045, n, r * 0.8, r * 0.56, k % 2 ? 0xc98a5e : 0xf2d8a8)
       if (k % 3 === 0) {
         for (const d of [-0.25, 0, 0.25]) flat([[x + d - 0.1, y, n], [x + d + 0.1, y, n],
           [x + d * 2.2, y + 0.55 - Math.abs(d), n], [x + d * 2.2, y + 0.55 - Math.abs(d), n]], d ? 0x4f7d5a : 0x6f9a5f)
@@ -217,14 +217,17 @@ export function createScenery(project, corners, box, quad, lighting) {
       if (p.kind !== 'road' || !near(s, p, 120 + p.length / 2)) continue
       const at = (u, v) => [p.x + u * p.cos + v * p.sin, p.y + 0.03 + v * p.grade, p.n - u * p.sin + v * p.cos]
       const strip = (u, w, a, b, color, alpha) => flat([at(u - w, a), at(u + w, a), at(u + w, b), at(u - w, b)], color, alpha)
-      for (const side of [-1, 1]) strip(side * (ROAD_WIDTH / 2 - 1.1), 0.07, -p.length / 2 + 7, p.length / 2 - 7, 0x18737b, 0.45)
-      for (let v = -p.length / 2 + 8; v < p.length / 2 - 8; v += 2.4) {
+      for (const side of [-1, 1]) strip(side * (ROAD_WIDTH / 2 - 1.1), 0.06, -p.length / 2 + 7, p.length / 2 - 7, 0x2a8a94)
+      for (let v = -p.length / 2 + 8; v < p.length / 2 - 8; v += 4.8) {
         const [x, , n] = at(0, v)
         // Decals stop before crossings; the junction apron owns that ground.
         if (junctions.some(j => Math.hypot(x - j.x, n - j.n) < ROAD_WIDTH / 2 + 3)) continue
-        if (Math.hypot(x - s.x, n - s.n) > 70) continue
-        if (Math.hypot(x - home.x, n - home.n) < 90) strip(0, ROAD_WIDTH / 2 - 1.3, v, v + 0.12, 0x8a4a35, 0.55)
-        else for (let c = -2; c <= 2; c++) strip(c * 1.8 + hash(v + c), 0.45, v, v + 0.7, 0xb9764f, 0.2)
+        if (Math.hypot(x - s.x, n - s.n) > 55) continue
+        // One opaque stitch dash on the centre line, like thread sewn
+        // along the route. The old translucent patch strips overlapped
+        // tracks and aprons and aliased into horizontal streaks.
+        if (Math.hypot(x - home.x, n - home.n) < 90) strip(0, ROAD_WIDTH / 2 - 1.3, v, v + 0.14, 0xa85a44)
+        else strip(0, 0.16, v, v + 1.3, 0x18737b)
       }
     }
   }
@@ -238,10 +241,12 @@ export function createScenery(project, corners, box, quad, lighting) {
       if (!near(s, { x, n }, 150)) continue
       const harbor = Math.hypot(x - home.x, n - home.n) < 130
       const works = Math.hypot(x - mill.x, n - mill.n) < 90 || Math.hypot(x - fans.x, n - fans.n) < 90
-      const pool = harbor ? [0, 1, 2, 4, 5, 0, 1, 3]
-        : works ? [0, 1, 5, 2, 0, 1]
-        : road ? [2, 6, 3, 8, 7, 2, 6]
-        : [8, 7, 9, 8, 10, 7, 9]
+      // Every filler speaks sail-courier coastal village: spools, sailcloth
+      // banners, dye vats, cloth racks, ray signposts, rope fences, salt.
+      const pool = harbor ? [0, 1, 11, 12, 5, 14, 0, 3]
+        : works ? [13, 14, 11, 0, 15, 1]
+        : road ? [2, 6, 12, 3, 11, 10, 14, 9]
+        : [8, 7, 9, 10, 8, 7, 9]
       const kind = pool[Math.abs(k) % pool.length]
       shadow(x, y, n, 1.2)
       ao(x, y, n, 1.5)
@@ -284,6 +289,7 @@ export function createScenery(project, corners, box, quad, lighting) {
         box(x, y + 4.58, n, 0.9, 0.16, 0.9, ink, 0.78)
         box(x, y + 4.78, n, 0.55, 0.2, 0.55, ink, 0.78)
         box(x, y + 5.0, n, 0.12, 0.3, 0.12, 0xc9a24b)
+        flat([[x, y + 5.15, n], [x + 1.15, y + 4.35, n], [x, y + 4.35, n], [x, y + 4.35, n]], 0xffb426) // sail shade
         disc(x, y + 0.14, n, 2.2, 2.2, 0xffd36b, 0.13) // warm pool
       } else if (kind === 3) {
         // Fence: capped posts, two rails, rope sagging between.
@@ -316,7 +322,7 @@ export function createScenery(project, corners, box, quad, lighting) {
         for (let i = -1; i <= 1; i++) {
           box(x + i * 0.65, y + 1.12, n, 0.5, 0.22, 0.5, darkWood, k) // basket
           for (let j = 0; j < 4; j++) box(x + i * 0.65 + (j % 2 - 0.5) * 0.24, y + 1.32 + (j > 1 ? 0.16 : 0),
-            n + (Math.floor(j / 2) - 0.5) * 0.24, 0.2, 0.2, 0.2, [0xffb426, 0x5a9d68, 0xe5556f][i + 1], k + j)
+            n + (Math.floor(j / 2) - 0.5) * 0.24, 0.2, 0.2, 0.2, [0xffb426, 0x18737b, 0xc34836][i + 1] , k + j) // cloth bolts
         }
       } else if (kind === 5) {
         // Handcart: slatted bed, spoked wheels, handles, sacks.
@@ -348,6 +354,10 @@ export function createScenery(project, corners, box, quad, lighting) {
           face(x, y, n, a, -len / 2 + 0.12, h - 0.03, len / 2 - 0.12, h + 0.03, 0.07, tone(c, 0.7))
         }
         box(x + 0.28, y + 1.78, n, 0.3, 0.55, 0.06, 0xc34836, yaw) // hanging cloth
+        // Kite-ray icon painted on the top plank: diamond wings, tail.
+        face(x, y, n, yaw, -0.42, 2.05, 0, 2.24, 0.08, 0x20354f)
+        face(x, y, n, yaw, 0, 2.05, 0.42, 2.24, 0.08, 0x20354f)
+        face(x, y, n, yaw, -0.05, 1.82, 0.05, 2.05, 0.08, 0x20354f)
         for (let i = 0; i < 3; i++) box(x + (i - 1) * 0.4, y + 0.12, n + (i % 2) * 0.3, 0.42, 0.24, 0.38, 0x9a8d8a, k + i)
       } else if (kind === 7) {
         // Rock cluster: faceted sizes, crack lines, mossy tops, layered bush.
@@ -376,6 +386,56 @@ export function createScenery(project, corners, box, quad, lighting) {
         for (let i = 0; i < 3; i++) box(x + Math.cos(k + i * 2.1) * 0.85, y + 0.14, n + Math.sin(k + i * 2.1) * 0.85,
           0.45, 0.28, 0.4, tone(0x9a8d8a, 0.85 + i * 0.12), k + i)
         face(x, y, n, k, -0.4, 0.35, 0.4, 0.45, 0.5, 0x5a9d68, 0.75)
+      } else if (kind === 11) {
+        // Thread spool: flanged cylinder wound with golden thread, loose
+        // end trailing to a needle stone. The courier's own motif.
+        box(x, y + 0.14, n, 1.15, 0.28, 1.15, darkWood, yaw)
+        box(x, y + 0.85, n, 0.82, 1.15, 0.82, 0xffb426, yaw)
+        for (const h of [0.48, 0.72, 0.96, 1.2]) box(x, y + h, n, 0.9, 0.09, 0.9, 0xd9772f, yaw)
+        box(x, y + 1.56, n, 1.15, 0.28, 1.15, darkWood, yaw)
+        box(x + 0.85, y + 0.1, n + 0.4, 0.9, 0.07, 0.12, 0xffb426, yaw + 0.5) // loose thread
+        box(x + 1.35, y + 0.16, n + 0.65, 0.34, 0.3, 0.3, 0x9a8d8a, k) // needle stone
+      } else if (kind === 12) {
+        // Sailcloth banner on a mast: triangular sail, zigzag stitch, pennant.
+        box(x, y + 1.9, n, 0.16, 3.8, 0.16, ink)
+        box(x, y + 0.25, n, 0.7, 0.5, 0.7, 0x9a8d8a, yaw)
+        const bx = Math.cos(yaw), bn = -Math.sin(yaw)
+        flat([[x, y + 3.7, n], [x + 1.7 * bx, y + 1.5, n + 1.7 * bn], [x, y + 1.5, n], [x, y + 1.5, n]],
+          [0xffb426, 0xfff1d0, 0x5ae1cc][Math.abs(k) % 3])
+        for (let i = 0; i < 4; i++) {
+          const t = i / 4
+          box(x + (0.25 + t * 1.15) * bx, y + 1.72 + (i % 2) * 0.22, n + (0.25 + t * 1.15) * bn,
+            0.3, 0.09, 0.09, 0x20354f, yaw)
+        }
+        flat([[x, y + 3.95, n], [x + 0.85 * bx, y + 3.72, n + 0.85 * bn], [x, y + 3.55, n], [x, y + 3.55, n]], 0xc34836)
+      } else if (kind === 13) {
+        // Dye vat: stone ring, coloured liquor, cloth draped over the rim,
+        // stirring pole. Belongs at the dye works and salt pans.
+        box(x, y + 0.45, n, 1.7, 0.9, 1.7, 0x8d7b78, yaw)
+        box(x, y + 0.94, n, 1.45, 0.12, 1.45, [0x18737b, 0xc34836, 0x5a3d8a][Math.abs(k) % 3], yaw)
+        box(x + 0.72, y + 0.72, n, 0.14, 0.85, 0.9, 0xfff1d0, yaw) // cloth over rim
+        box(x - 0.4, y + 1.45, n + 0.3, 0.09, 2.1, 0.09, darkWood, yaw + 0.35) // stirring pole
+        box(x + 1.25, y + 0.3, n + 0.6, 0.62, 0.6, 0.62, 0x9c5146, yaw)
+      } else if (kind === 14) {
+        // Cloth drying rack: two posts, rope, three dyed cloths with hems.
+        for (const d of [-1.6, 1.6]) {
+          box(x + d * Math.cos(yaw), y + 1.25, n - d * Math.sin(yaw), 0.15, 2.5, 0.15, ink)
+          box(x + d * Math.cos(yaw), y + 0.16, n - d * Math.sin(yaw), 0.5, 0.32, 0.5, 0x9a8d8a, yaw)
+        }
+        box(x, y + 2.42, n, 3.3, 0.06, 0.06, 0x8a5a3a, yaw)
+        const dyes = [0xc34836, 0x18737b, 0xffb426, 0x5ae1cc, 0xfff1d0]
+        for (let i = -1; i <= 1; i++) {
+          const c = dyes[(Math.abs(k) + i + 5) % 5]
+          box(x + i * 1.05 * Math.cos(yaw), y + 1.78, n - i * 1.05 * Math.sin(yaw), 0.88, 1.2, 0.07, c, yaw)
+          box(x + i * 1.05 * Math.cos(yaw), y + 1.22, n - i * 1.05 * Math.sin(yaw), 0.88, 0.12, 0.09, tone(c, 0.75), yaw)
+        }
+      } else if (kind === 15) {
+        // Salt stack: white pan crust slabs and a harvest basket.
+        box(x, y + 0.22, n, 1.9, 0.44, 1.5, 0xf7f3e8, yaw)
+        box(x + 0.15, y + 0.58, n, 1.4, 0.3, 1.1, 0xfffdf4, yaw + 0.2)
+        box(x - 0.1, y + 0.86, n, 0.9, 0.26, 0.75, 0xffffff, yaw - 0.15)
+        box(x + 1.45, y + 0.32, n + 0.4, 0.72, 0.64, 0.72, 0xa9673f, yaw)
+        box(x + 1.45, y + 0.7, n + 0.4, 0.6, 0.18, 0.6, 0xffffff, yaw)
       } else {
         // Tree: tapered trunk segments, branch stubs, layered canopy clusters.
         box(x, y + 0.45, n, 0.52, 0.9, 0.52, tone(darkWood, 0.85), k)

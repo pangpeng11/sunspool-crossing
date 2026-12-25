@@ -112,9 +112,13 @@ export function createCoast(canvas) {
     }`)
   // ACES filmic fit, then sRGB, then fog toward the background colour.
   attach(gl.FRAGMENT_SHADER, `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+#else
     precision mediump float;
-    varying mediump vec4 tint;
-    varying mediump float fog;
+#endif
+    varying vec4 tint;
+    varying float fog;
     uniform mediump float exposure, flatShade;
     uniform vec3 fogColor;
     vec3 aces(vec3 c) {
@@ -487,9 +491,11 @@ export function createCoast(canvas) {
           if (x <= z) outside &= ~4
         }
         if (i && !(previous & outside)) {
-          const shade = i % 3 === 1 ? 1 : 0.88
-          for (let j = 0; j < bands.length; j++) {
-            quad(left[j], left[j + 1], right[j + 1], right[j], bands[j], j < 3 ? shade : 1)
+          // Water bands only. Rock bands here overlapped the solid block
+          // and the island skirt on near-coplanar faces, which aliased
+          // into fine vertical moire striping on cliff faces.
+          for (let j = 3; j < bands.length; j++) {
+            quad(left[j], left[j + 1], right[j + 1], right[j], bands[j])
           }
           // Surf breathing over the foot of the rock.
           quad(left[3], left[4], right[4], right[3], 0xffffff, 1, 0, 0.3 + 0.25 * Math.sin(clock / 25 + i))
@@ -585,13 +591,13 @@ export function createCoast(canvas) {
         }
       }
       // Painted ring stitching the apron to the strips it joins.
-      for (let i = 0; i < 12; i += 2) {
+      for (let i = 0; i < 12; i++) {
         const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6, r = ROAD_WIDTH / 2 - 0.6
         project(corners[0], j.x + r * Math.cos(a), j.y + 0.04, -j.n + r * Math.sin(a))
         project(corners[1], j.x + (r + 0.35) * Math.cos(a), j.y + 0.04, -j.n + (r + 0.35) * Math.sin(a))
         project(corners[2], j.x + (r + 0.35) * Math.cos(b), j.y + 0.04, -j.n + (r + 0.35) * Math.sin(b))
         project(corners[3], j.x + r * Math.cos(b), j.y + 0.04, -j.n + r * Math.sin(b))
-        quad(corners[0], corners[1], corners[2], corners[3], 0x18737b, 1, 0, 0.5)
+        quad(corners[0], corners[1], corners[2], corners[3], 0x18737b)
       }
     }
   }
@@ -768,20 +774,14 @@ export function createCoast(canvas) {
         if (Math.hypot(b.x - s.x, b.n - s.n) > 170) continue
         const dx = b.x - a.x, dn = b.n - a.n, len = Math.hypot(dx, dn) || 1
         const px = -dn / len * 0.17, pn = dx / len * 0.17
-        const alpha = 0.42 * Math.exp(-age / 900)
+        const alpha = 0.3 * Math.exp(-age / 900)
         project(corners[0], a.x - px, a.y + 0.032, -a.n + pn)
         project(corners[1], a.x + px, a.y + 0.032, -a.n - pn)
         project(corners[2], b.x + px, b.y + 0.032, -b.n - pn)
         project(corners[3], b.x - px, b.y + 0.032, -b.n + pn)
         quad(corners[0], corners[1], corners[2], corners[3], 0x4a3428, 1, 0, alpha)
-        // Tread dashes across the ribbon.
-        if (i % 2 === 0) {
-          project(corners[0], b.x - px, b.y + 0.042, -b.n + pn)
-          project(corners[1], b.x + px, b.y + 0.042, -b.n - pn)
-          project(corners[2], b.x + px - dx / len * 0.22, b.y + 0.042, -b.n - pn + dn / len * 0.22)
-          project(corners[3], b.x - px - dx / len * 0.22, b.y + 0.042, -b.n + pn + dn / len * 0.22)
-          quad(corners[0], corners[1], corners[2], corners[3], 0x2e2018, 1, 0, alpha * 0.9)
-        }
+        // No tread dashes: at glancing angles they aliased into streaks
+        // over junction aprons. One soft ribbon per wheel reads clean.
       }
       while (pts.length && pts[0] && s.clock - pts[0].clock > 1900) pts.shift()
     }
