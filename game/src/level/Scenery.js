@@ -35,7 +35,7 @@ for (const [j, p] of ground.entries()) {
   for (let v = -p.length / 2 + 4; v < p.length / 2; v += 9) for (const side of [-1, 1]) {
     const u = side * (p.width / 2 - 1.2), k = j * 13 + Math.round(v + side * 3 + 900)
     const x = p.x + u * p.cos + v * p.sin, n = p.n - u * p.sin + v * p.cos
-    if (clear(x, n)) props.push({ x, n, y: p.y + v * p.grade, k, yaw: p.yaw })
+    if (clear(x, n)) props.push({ x, n, y: p.y + v * p.grade, k, yaw: p.yaw, road: true })
   }
 }
 
@@ -137,6 +137,12 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
     const sun = far(SUN, 900)
     if (sun) for (const [r, a] of [[0.16, 0.18], [0.09, 0.35], [0.055, 1]]) blob(sun, r, r * 1.7, 0xfff0b8, a)
+    // Screen-print cloud bands: long flat cream and pale-blue strata.
+    for (let i = 0; i < 6; i++) {
+      const h = horizon + 0.18 + i * 0.16, w = 0.5 + 0.45 * hash(i + 3)
+      const cx = Math.sin(i * 2.4 + s.yaw) * 0.7
+      blob([cx, h], w, 0.035 + 0.02 * hash(i), i % 2 ? 0xf6ead8 : 0xdceef8, 0.75)
+    }
   }
 
   const near = (s, p, r) => Math.abs(p.x - s.x) < r && Math.abs(p.n - s.n) < r
@@ -166,10 +172,20 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
   }
 
+  // Logical placement: cargo and stalls only where goods move (harbor quay,
+  // dye works yard, salt pans); road shoulders get lamps, signs, fences and
+  // trees; open rim gets agave, rocks, cairns and trees. Nothing is pasted
+  // at random: the zone decides what may stand there.
   function dressing(s) {
-    for (const { x, y, n, k, yaw } of props) {
+    for (const { x, y, n, k, yaw, road } of props) {
       if (!near(s, { x, n }, 150)) continue
-      const kind = k % 9
+      const harbor = Math.hypot(x - home.x, n - home.n) < 130
+      const works = Math.hypot(x - mill.x, n - mill.n) < 90 || Math.hypot(x - fans.x, n - fans.n) < 90
+      const pool = harbor ? [0, 1, 2, 4, 5, 0, 1, 3]
+        : works ? [0, 1, 5, 2, 0, 1]
+        : road ? [2, 6, 3, 8, 7, 2, 6]
+        : [8, 7, 9, 8, 10, 7, 9]
+      const kind = pool[Math.abs(k) % pool.length]
       shadow(x, y, n, 1.2)
       if (kind === 0) {
         box(x, y + 0.6, n, 1.2, 1.2, 1.2, 0xc98a4b, yaw)
@@ -209,6 +225,18 @@ export function createScenery(project, corners, box, quad, lighting) {
         box(x, y + 0.3, n, 1.4, 0.6, 1.1, 0x9a8d8a, k)
         box(x + 0.7, y + 0.5, n + 0.4, 0.9, 1, 0.9, 0x4f8f5f, k + 0.6)
         box(x + 0.7, y + 1.1, n + 0.4, 0.6, 0.6, 0.6, 0x6aa96c, k)
+      } else if (kind === 9) {
+        // Indigo agave rosette, the concept art's foreground plant.
+        for (let i = 0; i < 7; i++) {
+          const a = i * Math.PI * 2 / 7 + k, lean = 0.55 + 0.3 * hash(k + i)
+          flat([[x, y, n], [x + 0.22 * Math.cos(a + 1.57), y, n + 0.22 * Math.sin(a + 1.57)],
+            [x + lean * Math.cos(a), y + 1.5 + 0.5 * hash(k + i + 9), n + lean * Math.sin(a)],
+            [x + lean * Math.cos(a), y + 1.5, n + lean * Math.sin(a)]], i % 2 ? 0x2b3a6e : 0x3a4a86)
+        }
+      } else if (kind === 10) {
+        // Stone cairn marking the way, as in the concept art.
+        for (let i = 0; i < 4; i++) box(x, y + 0.22 + i * 0.42, n, 1.1 - i * 0.22, 0.42, 0.9 - i * 0.18,
+          [0x9a8d8a, 0xb0a49c, 0x8d7b78, 0xc4b8ae][i], k + i * 0.4)
       } else {
         box(x, y + 0.8, n, 0.35, 1.6, 0.35, 0x6b3d2e)
         for (let i = 0; i < 3; i++) box(x, y + 1.8 + i * 0.7, n, 2.2 - i * 0.6, 0.9, 2.2 - i * 0.6,
@@ -233,6 +261,11 @@ export function createScenery(project, corners, box, quad, lighting) {
   // Moored off the quay and birds wheeling over the harbor and the bell.
   function life(s) {
     const t = s.clock / 60
+    // Distant pale skyline across the water south of the harbor.
+    if (near(s, home, 400)) for (let i = 0; i < 14; i++) {
+      const x = home.x - 260 + i * 40 + 18 * hash(i), h = 26 + 70 * hash(i + 5) + (i === 9 ? 60 : 0)
+      box(x, WATER + h / 2, home.n - 620 - 60 * hash(i + 8), 22 + 14 * hash(i + 2), h, 18, 0xa9c4dc)
+    }
     for (let i = 0; i < 6; i++) {
       const x = home.x + (i % 2 ? 1 : -1) * (44 + i * 9), n = home.n - 55 - (i % 3) * 11
       if (!near(s, { x, n }, 220)) continue

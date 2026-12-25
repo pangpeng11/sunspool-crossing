@@ -537,6 +537,22 @@ export function createCoast(canvas) {
       }
       quad(corners[0], corners[1], corners[2], corners[3], color)
     }
+    // Rope fence with red tassels along both edges, as in the concept art.
+    for (const side of [-1, 1]) {
+      const edge = side * (p.width / 2 - 0.28)
+      for (let i = 0; i <= 8; i++) {
+        const along = -half + i * half / 4
+        const px = p.x + edge * p.cos + along * p.sin, pn = p.n - edge * p.sin + along * p.cos
+        box(px, p.y + 0.55, pn, 0.14, 1.1, 0.14, 0x29394a)
+        if (i < 8) {
+          const mid = along + half / 8
+          box(p.x + edge * p.cos + mid * p.sin, p.y + 0.95, p.n - edge * p.sin + mid * p.cos,
+            0.07, 0.07, half / 4, 0x29394a, p.yaw)
+          box(p.x + edge * p.cos + mid * p.sin, p.y + 0.72, p.n - edge * p.sin + mid * p.cos,
+            0.16, 0.4, 0.16, 0xe34131)
+        }
+      }
+    }
     // Match the chart's twenty alternating stitches, joined at each fold.
     const step = half / 10
     for (let i = 0; i < 20; i++) {
