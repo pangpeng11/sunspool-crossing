@@ -99,6 +99,11 @@ export function drawCourier(s, project, corners, solid, quad) {
   part(0, 0.59, 0.83, 0.14, 0.74, 0.16, 0x244569, 0, -0.23)
   part(0, 1.29, 0.6, 1.07, 0.09, 0.1, 0x182744)
   const wind = s.parked ? 0 : Math.abs(s.speed) / TRIKE.caps[2]
+  const time = (s.clock || 0) / 60
+  // Ambient breeze blows toward the north-west; crosswind is its lateral
+  // component against the heading, apparent wind grows with speed.
+  const breeze = 0.16 + 0.07 * Math.sin(time * 0.7)
+  const crosswind = breeze * Math.sin(s.heading - 2.35) + (s.parked ? 0 : s.bank * 0.35)
   for (let i = 0; i < s.panels; i++) {
     const side = i ? 1 : -1
     const pull = i === s.panels - 1 ? s.weaveTicks / WEAVE_TICKS : 0
@@ -110,8 +115,17 @@ export function drawCourier(s, project, corners, solid, quad) {
     function sail(k, u, t) {
       const edge = u * (1 - t)
       const mast = (0.5 + t * rise) / (rise + 0.57)
-      point(k, side * (0.74 + mast * rake + edge * (2 + 0.24 * wind) * spread),
-        1.01 + t * rise + 0.27 * edge, -0.7 + spread * (0.76 * mast - (0.87 + 0.28 * wind) * edge))
+      // Cloth physics, cheaply: billow belly grows with apparent wind,
+      // flap ripples travel from mast to leech, crosswind leans the whole
+      // panel, acceleration (dive) surges it. Idle breeze still breathes.
+      const belly = Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(1, t * 1.15))
+      const flap = Math.sin(time * (5 + 9 * wind) - u * 7 - t * 3 + side * 1.7)
+      const billow = belly * (0.05 + 0.34 * wind + 0.1 * Math.abs(s.dive)) * spread
+      const ripple = flap * (0.012 + 0.05 * wind) * u * spread
+      point(k, side * (0.74 + mast * rake + edge * (2 + 0.24 * wind) * spread)
+        + crosswind * t * 0.22 * spread,
+        1.01 + t * rise + 0.27 * edge + ripple * 0.6,
+        -0.7 + spread * (0.76 * mast - (0.87 + 0.28 * wind) * edge) - billow - ripple)
     }
     function strip(u, v, a, b, c, d, color) {
       sail(0, u, a)
@@ -120,19 +134,23 @@ export function drawCourier(s, project, corners, solid, quad) {
       sail(3, u, d)
       quad(corners[0], corners[1], corners[2], corners[3], color)
     }
-    strip(0, 1, 0, 0, 0.055, 0.055, 0xbf4923)
-    strip(0, 1, 0.055, 0.055, 0.2, 0.2, 0xffb426)
-    const seam = [0.47, 0.28, 0.49, 0.3, 0.49]
-    for (let j = 0; j < 4; j++) {
-      const u = j / 4, v = u + 0.25, a = seam[j], b = seam[j + 1]
+    // Eight cloth columns so billow and flap read as curves, not facets.
+    const band = (a, b, color) => {
+      for (let j = 0; j < 8; j++) strip(j / 8, (j + 1) / 8, a, a, b, b, color(j))
+    }
+    band(0, 0.055, () => 0xbf4923)
+    band(0.055, 0.2, () => 0xffb426)
+    const seamAt = u => 0.385 + 0.105 * Math.cos(u * Math.PI * 4)
+    for (let j = 0; j < 8; j++) {
+      const u = j / 8, v = u + 0.125, a = seamAt(u), b = seamAt(v)
       strip(u, v, 0.2, 0.2, b, a, j % 2 ? 0xffc31b : 0xffa616)
       strip(u, v, a, b, b + 0.07, a + 0.07, 0x223458)
       strip(u, v, a + 0.07, b + 0.07, 0.78, 0.78, j % 2 ? 0xffcf2d : 0xffdc49)
     }
-    strip(0, 1, 0.78, 0.78, 0.83, 0.83, ivory)
-    strip(0, 1, 0.83, 0.83, 1, 1, 0xf75c20)
-    strip(0, 1, -0.04, -0.04, 0, 0, 0x223458)
-    strip(0, 1, -0.055, -0.055, -0.04, -0.04, ivory)
+    band(0.78, 0.83, () => ivory)
+    band(0.83, 1, () => 0xf75c20)
+    band(-0.04, 0, () => 0x223458)
+    band(-0.055, -0.04, () => ivory)
   }
 
   origin = s
@@ -207,19 +225,29 @@ export function drawCourier(s, project, corners, solid, quad) {
     [0.4, 0.26, 0xbb6d41], [0.49, 0.26, ivory], [0.49, 0.09, ivory], [0.48, 0, 0x4f343a]
   ])
 
-  const flutter = riding ? wind : s.speed / 10
+  // Scarf as a segmented cloth chain: each segment lags the one before,
+  // lift and stream length follow apparent wind (speed + breeze), lateral
+  // sway follows crosswind, bank and steering; idle it hangs and breathes.
+  const pace = riding ? Math.abs(s.speed) / TRIKE.caps[2] : Math.min(1, Math.abs(s.speed) / 8)
+  const flutter = 0.14 + pace * 0.95 + breeze * 0.35
   for (const side of [-1, 1]) {
-    for (let j = 0; j < 6; j++) {
+    for (let j = 0; j < 8; j++) {
       for (let k = 0; k < 4; k++) {
-        const t = (j + (k < 2 ? 0 : 1)) / 6
-        const wave = Math.sin(6 * t - (riding ? s.roll * 0.75 : s.stride * Math.PI * 2) + side)
-        const drift = riding ? s.bank : s.sway
-        const x = lean - 0.24 + t * (side * 0.16 - 0.65 + drift * 0.8 + wave * flutter * 0.15)
+        const t = (j + (k < 2 ? 0 : 1)) / 8
+        const lag = t * t
+        const wave = Math.sin(time * (6 + 11 * pace) - t * 9 + side * 1.3)
+        const wave2 = Math.sin(time * (9 + 14 * pace) - t * 14 + side * 2.6)
+        const drift = (riding ? s.bank * 0.9 - s.steer * 0.5 : s.sway) + crosswind * 1.6
+        const x = lean - 0.24 + t * (side * 0.16 - 0.5 + drift * 0.85)
+          + lag * (wave * flutter * 0.22 + crosswind * 0.8)
         const y = shoulder + 0.04 + (k === 0 || k === 3 ? -0.08 : 0.08)
-        point(k, x, y + t * (flutter * (0.54 + wave * 0.16) - 0.57 + side * 0.22),
-          reach - 0.29 - t * (0.53 + 1.15 * flutter + side * 0.14))
+          + t * (flutter * 0.62 - 0.62 + side * 0.18)
+          + lag * (wave2 * flutter * 0.13 + Math.sin(time * 2.1 + side) * breeze * 0.25)
+        const z = reach - 0.29 - t * (0.42 + 1.3 * flutter + side * 0.12)
+          + lag * wave * flutter * 0.1
+        point(k, x, y, z)
       }
-      quad(corners[0], corners[1], corners[2], corners[3], j === 4 ? ivory : side < 0 ? scarlet : 0xbd2032)
+      quad(corners[0], corners[1], corners[2], corners[3], j === 6 ? ivory : side < 0 ? scarlet : 0xbd2032)
     }
   }
 }

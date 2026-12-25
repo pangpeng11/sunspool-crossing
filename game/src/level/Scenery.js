@@ -110,8 +110,8 @@ export function createScenery(project, corners, box, quad, lighting) {
     const { color, alpha } = lighting.shadow
     const reach = Math.min(height, 14) * 0.5
     const cx = x - reach * kx / ky, cn = n + reach * kz / ky
-    disc(cx, y + 0.12, cn, r * 1.25, r * 1.25, color, alpha * 0.6)
-    disc(cx, y + 0.125, cn, r * 0.8, r * 0.8, color, alpha)
+    disc(cx, y + 0.16, cn, r * 1.25, r * 1.25, color, alpha * 0.6)
+    disc(cx, y + 0.19, cn, r * 0.8, r * 0.8, color, alpha)
   }
 
   // Detailing kit (low-poly research: silhouette, secondary forms, one-segment
@@ -121,11 +121,13 @@ export function createScenery(project, corners, box, quad, lighting) {
     return m(c >> 16) << 16 | m(c >> 8 & 255) << 8 | m(c & 255)
   }
   function ao(x, y, n, r) { // baked contact gradient, two soft discs
-    disc(x, y + 0.03, n, r, r * 0.85, 0x2b2118, 0.16)
-    disc(x, y + 0.04, n, r * 0.62, r * 0.52, 0x2b2118, 0.22)
+    disc(x, y + 0.08, n, r, r * 0.85, 0x2b2118, 0.16)
+    disc(x, y + 0.11, n, r * 0.62, r * 0.52, 0x2b2118, 0.22)
   }
   // Flat detail quad on a vertical face: u along yaw, v up, off outward.
+  let faceLayer = 0
   function face(x, y, n, yaw, u0, v0, u1, v1, off, color, alpha = 1) {
+    off += Math.sign(off || 1) * (0.035 + 0.012 * (faceLayer++ % 6))
     const c = Math.cos(yaw), s2 = Math.sin(yaw)
     const at = (u, v) => [x + u * c + off * s2, y + v, n - u * s2 + off * c]
     flat([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], color, alpha)
@@ -196,7 +198,7 @@ export function createScenery(project, corners, box, quad, lighting) {
     for (const q of litter) {
       if (!near(s, q, 110)) continue
       const { x, y, n, k } = q, r = 0.5 + 2.5 * hash(k + 1)
-      disc(x, y + 0.02 + 0.015 * hash(k), n, r, r * 0.7, k % 2 ? 0x9c5a3c : 0xffd9a0, 0.22)
+      disc(x, y + 0.05 + 0.02 * hash(k), n, r, r * 0.7, k % 2 ? 0x9c5a3c : 0xffd9a0, 0.22)
       if (k % 3 === 0) {
         for (const d of [-0.25, 0, 0.25]) flat([[x + d - 0.1, y, n], [x + d + 0.1, y, n],
           [x + d * 2.2, y + 0.55 - Math.abs(d), n], [x + d * 2.2, y + 0.55 - Math.abs(d), n]], d ? 0x4f7d5a : 0x6f9a5f)
@@ -213,7 +215,7 @@ export function createScenery(project, corners, box, quad, lighting) {
     // Stitch lines on the road, planks by the harbor.
     for (const p of ground) {
       if (p.kind !== 'road' || !near(s, p, 120 + p.length / 2)) continue
-      const at = (u, v) => [p.x + u * p.cos + v * p.sin, p.y + 0.06 + v * p.grade, p.n - u * p.sin + v * p.cos]
+      const at = (u, v) => [p.x + u * p.cos + v * p.sin, p.y + 0.1 + v * p.grade, p.n - u * p.sin + v * p.cos]
       const strip = (u, w, a, b, color, alpha) => flat([at(u - w, a), at(u + w, a), at(u + w, b), at(u - w, b)], color, alpha)
       for (const side of [-1, 1]) strip(side * (ROAD_WIDTH / 2 - 1.1), 0.07, -p.length / 2 + 7, p.length / 2 - 7, 0x18737b, 0.45)
       for (let v = -p.length / 2 + 8; v < p.length / 2 - 8; v += 2.4) {
@@ -282,7 +284,7 @@ export function createScenery(project, corners, box, quad, lighting) {
         box(x, y + 4.58, n, 0.9, 0.16, 0.9, ink, 0.78)
         box(x, y + 4.78, n, 0.55, 0.2, 0.55, ink, 0.78)
         box(x, y + 5.0, n, 0.12, 0.3, 0.12, 0xc9a24b)
-        disc(x, y + 0.05, n, 2.2, 2.2, 0xffd36b, 0.13) // warm pool
+        disc(x, y + 0.14, n, 2.2, 2.2, 0xffd36b, 0.13) // warm pool
       } else if (kind === 3) {
         // Fence: capped posts, two rails, rope sagging between.
         for (const d of [-2, 0, 2]) {
@@ -402,11 +404,11 @@ export function createScenery(project, corners, box, quad, lighting) {
     for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
       const gx = Math.floor(s.x / 17) + i, gn = Math.floor(s.n / 17) + j, k = gx * 57 + gn
       const x = gx * 17 + 12 * hash(k) + 2.5 * Math.sin(t * 0.6 + k), n = gn * 17 + 12 * hash(k + 0.7)
-      const w = 3 + 6 * hash(k + 2), y = WATER + 0.05
+      const w = 3 + 6 * hash(k + 2), y = WATER + 0.04 + 0.05 * hash(k + 4)
       flat([[x - w, y, n], [x, y, n + 0.7], [x + w, y, n], [x, y, n - 0.1]], k % 2 ? 0x4aa6d6 : 0x0f3d74, 0.55)
       const glint = Math.sin(t * 2.3 + k * 7)
-      if (glint > 0.8) flat([[x + 3 - glint, y, n + 4], [x + 3, y, n + 4.3], [x + 3 + glint, y, n + 4],
-        [x + 3, y, n + 3.7]], 0xfffbe0)
+      if (glint > 0.8) flat([[x + 3 - glint, y + 0.05, n + 4], [x + 3, y + 0.05, n + 4.3], [x + 3 + glint, y + 0.05, n + 4],
+        [x + 3, y + 0.05, n + 3.7]], 0xfffbe0)
     }
   }
 
@@ -453,8 +455,9 @@ export function createScenery(project, corners, box, quad, lighting) {
       // Tile strips stepping up the slope, darker toward the eave.
       for (let i = 1; i <= 3; i++) {
         const t = i / 4, yy = y + 2.4 * t, nn = n + side * d / 2 * (1 - t)
-        flat([[x - w / 2, yy, nn], [x + w / 2, yy, nn], [x + w / 2, yy + 0.14, nn - side * 0.17],
-          [x - w / 2, yy + 0.14, nn - side * 0.17]], tone(color, 0.72 + i * 0.08))
+        flat([[x - w / 2, yy + 0.06, nn + side * 0.05], [x + w / 2, yy + 0.06, nn + side * 0.05],
+          [x + w / 2, yy + 0.2, nn - side * 0.12],
+          [x - w / 2, yy + 0.2, nn - side * 0.12]], tone(color, 0.72 + i * 0.08))
       }
       box(x, y - 0.08, n + side * (d / 2 + 0.12), w + 0.3, 0.22, 0.3, 0x6b3d2e) // eaves trim
       flat([[x + side * w / 2, y, n - d / 2], [x + side * w / 2, y, n + d / 2], [x + side * w / 2, y + 2.4, n],
@@ -469,8 +472,29 @@ export function createScenery(project, corners, box, quad, lighting) {
       project(corners[0], x, top, -n)
       const [sx, , sz] = corners[0]
       if (sz < -20 || Math.abs(sx) > sz + 30) continue
-      box(x, (top + WATER) / 2, n, 15, top - WATER, 13, k % 2 ? 0xd99158 : 0xc9805a, yaw)
-      box(x, WATER + 0.3, n, 17, 0.6, 15, 0x633a49, yaw)
+      // Irregular islet: noise-radius polygon terraces down to a beach
+      // ring, so village islets read as little islands, not platforms.
+      const rim = []
+      for (let i = 0; i < 11; i++) {
+        const a = yaw + i * Math.PI * 2 / 11
+        const r = 7.5 + 3.4 * hash(k + i * 3)
+        rim.push([x + r * Math.cos(a), n + r * Math.sin(a), a, r])
+      }
+      for (let i = 0; i < 11; i++) {
+        const [ax, an, aa, ar] = rim[i], [bx, bn, ba, br] = rim[(i + 1) % 11]
+        const mid = (top + WATER) / 2
+        flat([[x, top, n], [ax, top, an], [bx, top, bn], [bx, top, bn]], k % 2 ? 0xd99158 : 0xc9805a)
+        flat([[ax, top, an], [ax + Math.cos(aa) * 1.8, mid, an + Math.sin(aa) * 1.8],
+          [bx + Math.cos(ba) * 1.8, mid, bn + Math.sin(ba) * 1.8], [bx, top, bn]], 0xc45a42)
+        flat([[ax + Math.cos(aa) * 1.8, mid, an + Math.sin(aa) * 1.8],
+          [ax + Math.cos(aa) * 3.6, WATER + 0.25, an + Math.sin(aa) * 3.6],
+          [bx + Math.cos(ba) * 3.6, WATER + 0.25, bn + Math.sin(ba) * 3.6],
+          [bx + Math.cos(ba) * 1.8, mid, bn + Math.sin(ba) * 1.8]], 0xf2e3c2)
+        flat([[ax + Math.cos(aa) * 3.6, WATER + 0.25, an + Math.sin(aa) * 3.6],
+          [ax + Math.cos(aa) * 5.2, WATER - 0.15, an + Math.sin(aa) * 5.2],
+          [bx + Math.cos(ba) * 5.2, WATER - 0.15, bn + Math.sin(ba) * 5.2],
+          [bx + Math.cos(ba) * 3.6, WATER + 0.25, bn + Math.sin(ba) * 3.6]], 0x633a49)
+      }
       const homes = 1 + (k % 3 === 0 ? 0 : 1)
       for (let i = 0; i < homes; i++) {
         const hx = x + (i ? 3.8 : -2.5), hn = n + (i ? -2 : 1.5), h = 3.2 + 3 * hash(k + i)

@@ -4,7 +4,7 @@ import { rayPose } from '../gameplay/Rays.js'
 import { tethers } from './Atlas.js'
 import { drawFlock } from './Flock.js'
 import { follow } from '../systems/Camera.js'
-import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH, junctions } from './Atlas.js'
+import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH, junctions, elevation } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Permanent daylight. Positions and directions are [x, y, z] with north at -z.
@@ -100,7 +100,9 @@ export function createCoast(canvas) {
     varying mediump vec4 tint;
     varying mediump float fog;
     void main() {
-      gl_Position = vec4(point.xy, point.z - 0.2, point.z);
+      // Decals (alpha < 1) get a depth bias toward the eye, the polygon-
+      // offset equivalent here, so coplanar paint never z-fights its base.
+      gl_Position = vec4(point.xy, point.z - 0.2 - (color.a < 0.999 ? 0.0016 * point.z : 0.0), point.z);
       vec3 albedo = pow(color.rgb, vec3(2.2));
       vec3 light = sun * max(dot(normal, sunDir), 0.0) + rim * max(dot(normal, rimDir), 0.0)
         + mix(groundLight, skyLight, normal.y * 0.5 + 0.5);
@@ -346,7 +348,7 @@ export function createCoast(canvas) {
       for (const dz of [-24, -12, 12, 24]) {
         if (side < 0 && dz > 0) continue
         box(x + 21 * side, y, n + dz, 21, 0.04, 11, lime)
-        box(x + 21 * side, y, n + dz, 20, 0.06, 10, Math.abs(dz) > 20 ? 0xf68b86 : 0xeb6376)
+        box(x + 21 * side, y + 0.05, n + dz, 20, 0.14, 10, Math.abs(dz) > 20 ? 0xf68b86 : 0xeb6376)
       }
       lathe(hub, axis, [
         [y - 2, 7], [y + 4, 7, tile], [y + 6, 7, ink], [y + height, 2, teal],
@@ -364,7 +366,7 @@ export function createCoast(canvas) {
             const w = (k === 1 || k === 2 ? right : left) * (r + 2)
             const u = sin * r + cos * w, v = cos * r - sin * w
             if (shadow) {
-              project(corners[k], hub - 37 + 0.39 * (u - v), y + (side > 0 ? 0.08 : -2.38), -axis + 13 - v * 0.42)
+              project(corners[k], hub - 37 + 0.39 * (u - v), y + (side > 0 ? 0.22 : -2.24), -axis + 13 - v * 0.42)
             } else {
               project(corners[k], hub + 2 + 0.96 * u, y + height + v, -axis + 7 - u * 0.27 - v * 0.12)
             }
@@ -434,7 +436,7 @@ export function createCoast(canvas) {
         box(p.x, p.y - 3, edge, 0.4, 6, p.length, blue, p.yaw, p.grade)
         box(p.x, p.y - 1, edge, 0.7, 0.5, p.length, lime, p.yaw, p.grade)
         box(p.x, p.y - 4, edge, 0.6, 1, p.length, 0x3dbbce, p.yaw, p.grade)
-        box(p.x, p.y, edge - side, 0.9, 0.03, p.length, blue, p.yaw, p.grade)
+        box(p.x, p.y + 0.07, edge - side, 0.9, 0.06, p.length, blue, p.yaw, p.grade)
         for (let i = 0; i < 12; i++) {
           const t = (i - 5.5) * p.length / 12, h = p.y + t * p.grade
           box(p.x + t, h - 6, edge, 3.5, 11, 2, lime)
@@ -458,7 +460,7 @@ export function createCoast(canvas) {
         box(px, y + 18, n + 14, 7, 0.6, 3, ink)
       }
       for (const h of [8, 12, 16, 20, 24, 28]) {
-        box(x + side * 3, y, mill.n + h, 1.2, 0.08, 3.2, blue)
+        box(x + side * 3, y + 0.07, mill.n + h, 1.2, 0.08, 3.2, blue)
       }
     }
     const chimney = x + 55
@@ -512,10 +514,10 @@ export function createCoast(canvas) {
       for (let k = 0; k < 6; k++) {
         const px = x + (k % 3 - 1) * 4, pn = n + wave * k
         const r = (k === 1 ? 4 : 2) * size
-        project(corners[0], px - r, WATER + 0.04, -pn)
-        project(corners[1], px, WATER + 0.04, -pn + r * 0.2)
-        project(corners[2], px + r, WATER + 0.04, -pn)
-        project(corners[3], px, WATER + 0.04, -pn - r * 0.2)
+        project(corners[0], px - r, WATER + 0.11, -pn)
+        project(corners[1], px, WATER + 0.11, -pn + r * 0.2)
+        project(corners[2], px + r, WATER + 0.11, -pn)
+        project(corners[3], px, WATER + 0.11, -pn - r * 0.2)
         quad(corners[0], corners[1], corners[2], corners[3], k === 1 ? 0x96e8ea : 0x297cb1)
       }
     }
@@ -526,13 +528,13 @@ export function createCoast(canvas) {
     box(p.x, p.y - 0.04, p.n, p.width, 0.2, p.length, 0xffb426, p.yaw)
     for (const sign of [-1, 1]) {
       const edge = sign * (p.width / 2 - 0.28)
-      box(p.x + edge * p.cos, p.y, p.n - edge * p.sin, 0.56, 0.14, 2 * half, 0xc75729, p.yaw)
+      box(p.x + edge * p.cos, p.y + 0.03, p.n - edge * p.sin, 0.56, 0.14, 2 * half, 0xc75729, p.yaw)
     }
     function thread(start, end, from, to, radius, color) {
       for (let i = 0; i < 4; i++) {
         const across = (i < 2 ? from : to) + (i === 1 || i === 2 ? radius : -radius)
         const along = i < 2 ? start : end
-        project(corners[i], p.x + across * p.cos + along * p.sin, p.y + 0.08,
+        project(corners[i], p.x + across * p.cos + along * p.sin, p.y + 0.14,
           -p.n + across * p.sin - along * p.cos)
       }
       quad(corners[0], corners[1], corners[2], corners[3], color)
@@ -570,8 +572,8 @@ export function createCoast(canvas) {
     // strip ends at a single height, so crossings read as one continuous
     // road surface instead of overlapping patches fighting for depth.
     for (const j of junctions) {
-      for (const [radius, lift, color] of [[ROAD_WIDTH / 2 + 1.6, 0.05, 0x984d3d],
-        [ROAD_WIDTH / 2 + 0.7, 0.065, 0xffefd2], [ROAD_WIDTH / 2 - 1.6, 0.075, 0xf7e3bc]]) {
+      for (const [radius, lift, color] of [[ROAD_WIDTH / 2 + 1.6, 0.1, 0x984d3d],
+        [ROAD_WIDTH / 2 + 0.7, 0.14, 0xffefd2], [ROAD_WIDTH / 2 - 1.6, 0.18, 0xf7e3bc]]) {
         for (let i = 0; i < 12; i++) {
           const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
           project(corners[0], j.x, j.y + lift, -j.n)
@@ -583,12 +585,128 @@ export function createCoast(canvas) {
       // Painted ring stitching the apron to the strips it joins.
       for (let i = 0; i < 12; i += 2) {
         const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6, r = ROAD_WIDTH / 2 - 0.6
-        project(corners[0], j.x + r * Math.cos(a), j.y + 0.085, -j.n + r * Math.sin(a))
-        project(corners[1], j.x + (r + 0.35) * Math.cos(a), j.y + 0.085, -j.n + (r + 0.35) * Math.sin(a))
-        project(corners[2], j.x + (r + 0.35) * Math.cos(b), j.y + 0.085, -j.n + (r + 0.35) * Math.sin(b))
-        project(corners[3], j.x + r * Math.cos(b), j.y + 0.085, -j.n + r * Math.sin(b))
+        project(corners[0], j.x + r * Math.cos(a), j.y + 0.22, -j.n + r * Math.sin(a))
+        project(corners[1], j.x + (r + 0.35) * Math.cos(a), j.y + 0.22, -j.n + (r + 0.35) * Math.sin(a))
+        project(corners[2], j.x + (r + 0.35) * Math.cos(b), j.y + 0.22, -j.n + (r + 0.35) * Math.sin(b))
+        project(corners[3], j.x + r * Math.cos(b), j.y + 0.22, -j.n + r * Math.sin(b))
         quad(corners[0], corners[1], corners[2], corners[3], 0x18737b, 1, 0, 0.5)
       }
+    }
+  }
+
+  // Natural island skirt: the walkable atlas stays rectangular strips, but
+  // what the eye sees is an irregular coast. Each strip edge grows terraced
+  // bands outward with noise-varied reach (headlands and coves), a beach
+  // shelf at the waterline and rock outcrops, all below cap height so no
+  // route, pad or surface check changes. Segments whose reach would enter
+  // another strip are skipped, so land bridges stay clean.
+  const hash2 = (x, n) => { const v = Math.sin(x * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v) }
+  function insideStrip(q, x, n, grow = 0) {
+    const dx = x - q.x, dn = n - q.n
+    return Math.abs(dx * q.cos - dn * q.sin) <= q.width / 2 + grow &&
+      Math.abs(dx * q.sin + dn * q.cos) <= q.length / 2 + grow
+  }
+  function islandSkirt(s) {
+    const bands = [
+      // [reach fraction, height fraction cap->water, color]
+      [0.36, 0.32, 0xe8d9b8], [0.64, 0.6, 0xc9805a], [0.9, 0.87, 0xa85a44], [1.14, 1.03, 0xf2e3c2]
+    ]
+    for (const p of ground) {
+      if (p.kind === 'stairs') continue
+      if (Math.hypot(p.x - s.x, p.n - s.n) > p.length / 2 + 230) continue
+      for (const side of [-1, 1]) for (const end of p.kind === 'road' ? [false] : [false, true]) {
+        const span = end ? p.width : p.length
+        const count = Math.max(2, Math.round(span / 6))
+        let prev = null
+        for (let i = 0; i <= count; i++) {
+          const t = 2 * i / count - 1
+          const u = end ? t : side, v = end ? side : t
+          const ex = p.x + (u * p.width * p.cos + v * p.length * p.sin) / 2
+          const en = p.n + (v * p.length * p.cos - u * p.width * p.sin) / 2
+          const ey = p.y + p.grade * v * p.length / 2
+          // Outward normal of this edge in plan.
+          const ox = end ? v * p.sin : u * p.cos, on = end ? v * p.cos : -u * p.sin
+          // Smooth continuous noise: neighbouring samples agree, so the
+          // coast undulates instead of sawtoothing into shards.
+          const wobble = 0.5 + 0.5 * Math.sin(ex * 0.037 + en * 0.029 + Math.sin(ex * 0.011 - en * 0.013) * 2.2)
+          const reach = 4 + 7.5 * wobble + 1.6 * Math.sin(ex * 0.09 - en * 0.07)
+          const rows = [[ex, ey - 0.04, en]]
+          for (const [rf, hf] of bands) {
+            rows.push([ex + ox * reach * rf, ey + (WATER - ey) * hf, en + on * reach * rf])
+          }
+          const tip = rows[rows.length - 1]
+          const blocked = ground.some(q => q !== p && insideStrip(q, tip[0], tip[2], 1))
+          if (prev && !blocked && !prev.blocked) {
+            const tonePick = 0.5 + 0.5 * Math.sin(ex * 0.017 + en * 0.023)
+            for (let j = 0; j < bands.length; j++) {
+              const color = j === 1 && tonePick > 0.72 ? 0x9c5146 : bands[j][2]
+              const a = prev.rows[j], b = prev.rows[j + 1], c = rows[j + 1], d = rows[j]
+              project(corners[0], a[0], a[1], -a[2])
+              project(corners[1], b[0], b[1], -b[2])
+              project(corners[2], c[0], c[1], -c[2])
+              project(corners[3], d[0], d[1], -d[2])
+              quad(corners[0], corners[1], corners[2], corners[3], color)
+            }
+            // Rock outcrop on some headlands, half in the surf.
+            if (wobble > 0.86 && i % 3 === 0 && Math.hypot(ex - s.x, en - s.n) < 190) {
+              const rx = ex + ox * reach * 0.95, rn = en + on * reach * 0.95
+              const size = 1.6 + 2.6 * hash2(rx, rn)
+              box(rx, WATER + size * 0.22, rn, size * 1.5, size, size * 1.15, 0x6b4a52, wobble * 6)
+              box(rx + size * 0.7, WATER + size * 0.12, rn + size * 0.4, size * 0.85, size * 0.62, size * 0.7, 0x8a5a4a, wobble * 9)
+              box(rx, WATER + size * 0.62, rn, size * 0.8, size * 0.34, size * 0.6, 0x5a9d68, wobble * 4)
+            }
+          }
+          prev = { rows, blocked }
+        }
+      }
+    }
+  }
+
+  // Tire tracks: ribbons laid by each actual wheel along its real path,
+  // fading with age. Renderer state only; gameplay never reads them.
+  const trackWheels = [[0, 1.12], [-1, -0.7], [1, -0.7]]
+  const trackPoints = trackWheels.map(() => [])
+  function updateTracks(s) {
+    const riding = !s.parked && !s.fall && Math.abs(s.speed) > 1
+    trackWheels.forEach(([side, z], w) => {
+      const pts = trackPoints[w]
+      if (!riding) { if (pts.length && pts[pts.length - 1]) pts.push(null); return }
+      const sin = Math.sin(s.heading), cos = Math.cos(s.heading)
+      const x = s.x + side * cos + z * sin, n = s.n - side * sin + z * cos
+      const y = elevation(x, n, 0, true, s.spans)
+      if (y === null) { if (pts.length && pts[pts.length - 1]) pts.push(null); return }
+      const last = pts[pts.length - 1]
+      if (last && Math.hypot(x - last.x, n - last.n) < 0.75) return
+      pts.push({ x, n, y, clock: s.clock })
+      if (pts.length > 420) pts.splice(0, pts.length - 420)
+    })
+  }
+  function drawTracks(s) {
+    for (const pts of trackPoints) {
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i]
+        if (!a || !b) continue
+        const age = s.clock - b.clock
+        if (age > 1800) continue
+        if (Math.hypot(b.x - s.x, b.n - s.n) > 170) continue
+        const dx = b.x - a.x, dn = b.n - a.n, len = Math.hypot(dx, dn) || 1
+        const px = -dn / len * 0.17, pn = dx / len * 0.17
+        const alpha = 0.42 * Math.exp(-age / 900)
+        project(corners[0], a.x - px, a.y + 0.09, -a.n + pn)
+        project(corners[1], a.x + px, a.y + 0.09, -a.n - pn)
+        project(corners[2], b.x + px, b.y + 0.09, -b.n - pn)
+        project(corners[3], b.x - px, b.y + 0.09, -b.n + pn)
+        quad(corners[0], corners[1], corners[2], corners[3], 0x4a3428, 1, 0, alpha)
+        // Tread dashes across the ribbon.
+        if (i % 2 === 0) {
+          project(corners[0], b.x - px, b.y + 0.1, -b.n + pn)
+          project(corners[1], b.x + px, b.y + 0.1, -b.n - pn)
+          project(corners[2], b.x + px - dx / len * 0.22, b.y + 0.1, -b.n - pn + dn / len * 0.22)
+          project(corners[3], b.x - px - dx / len * 0.22, b.y + 0.1, -b.n + pn + dn / len * 0.22)
+          quad(corners[0], corners[1], corners[2], corners[3], 0x2e2018, 1, 0, alpha * 0.9)
+        }
+      }
+      while (pts.length && pts[0] && s.clock - pts[0].clock > 1900) pts.shift()
     }
   }
   const scenery = createScenery((o, x, y, z) => project(o, x, y, z), corners, box, quad, LOW_POLY_DAY_LIGHTING)
@@ -635,18 +753,21 @@ export function createCoast(canvas) {
       if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH - 0.9, 0.08, p.length, 0xffefd2, p.yaw, p.grade)
     }
     drawShore()
+    islandSkirt(s)
     whitecaps(s)
     scenery.land(s)
     drawJunctions()
+    updateTracks(s)
+    drawTracks(s)
     for (const span of spans) {
       for (const p of span.pads) {
-        box(p.x, p.y, p.n, p.width, 0.14, p.length, 0xffb426, p.yaw)
-        box(p.x, p.y, p.n, p.width - 0.8, 0.18, p.length - 0.8, 0x29394a, p.yaw)
-        box(p.x, p.y, p.n, p.width - 1.4, 0.2, p.length - 1.4, 0x65999b, p.yaw)
+        box(p.x, p.y, p.n, p.width, 0.12, p.length, 0xffb426, p.yaw)
+        box(p.x, p.y + 0.03, p.n, p.width - 0.8, 0.14, p.length - 0.8, 0x29394a, p.yaw)
+        box(p.x, p.y + 0.07, p.n, p.width - 1.4, 0.14, p.length - 1.4, 0x65999b, p.yaw)
         for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
           const x = side * 3
-          box(p.x + x * p.cos + i * p.sin, p.y + 0.1, p.n - x * p.sin + i * p.cos,
-            0.26, 0.03, 0.55, 0xffefd2, p.yaw)
+          box(p.x + x * p.cos + i * p.sin, p.y + 0.17, p.n - x * p.sin + i * p.cos,
+            0.26, 0.05, 0.55, 0xffefd2, p.yaw)
         }
       }
     }
