@@ -1,4 +1,7 @@
 import { HZ, WATER } from '../core/Constants.js'
+import { createScenery } from './Scenery.js'
+import { rayPose } from '../gameplay/Rays.js'
+import { tethers } from './Atlas.js'
 import { drawFlock } from './Flock.js'
 import { follow } from '../systems/Camera.js'
 import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH } from './Atlas.js'
@@ -52,61 +55,71 @@ export function createCoast(canvas) {
     gl.deleteShader(shader)
   }
   attach(gl.VERTEX_SHADER, `
-    attribute vec3 point, color;
-    varying lowp vec3 tint;
+    attribute vec3 point;
+    attribute vec4 color;
+    varying lowp vec4 tint;
+    varying mediump float fog;
     void main() {
       gl_Position = vec4(point.xy, point.z - 0.2, point.z);
       tint = color;
+      fog = clamp((point.z - 90.0) / 650.0, 0.0, 0.68);
     }`)
   attach(gl.FRAGMENT_SHADER, `
     precision mediump float;
-    varying lowp vec3 tint;
-    void main() { gl_FragColor = vec4(tint, 1.0); }`)
+    varying lowp vec4 tint;
+    varying mediump float fog;
+    uniform vec2 size;
+    void main() {
+      // Haze to the horizon colour, then a light saturation lift and vignette.
+      vec3 c = mix(tint.rgb, vec3(0.93, 0.87, 0.80), fog);
+      c = mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 1.12);
+      vec2 d = gl_FragCoord.xy / size - 0.5;
+      gl_FragColor = vec4(c * (0.99 - 0.26 * dot(d, d)), tint.a);
+    }`)
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
   gl.useProgram(program)
   gl.enable(gl.DEPTH_TEST)
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+  const size = gl.getUniformLocation(program, 'size')
   gl.clearColor(0.78, 0.88, 0.92, 1)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  for (const [name, offset] of [['point', 0], ['color', 12]]) {
+  for (const [name, start, count] of [['point', 0, 3], ['color', 12, 4]]) {
     const index = gl.getAttribLocation(program, name)
     gl.enableVertexAttribArray(index)
-    gl.vertexAttribPointer(index, 3, gl.FLOAT, false, 24, offset)
+    gl.vertexAttribPointer(index, count, gl.FLOAT, false, 28, start)
   }
 
   // Batch the island instead of uploading each stair and road section separately.
   const points = count => Array.from({ length: count }, () => new Float32Array(3))
   const corners = points(8)
-  const vertices = new Float32Array(576 * 36 * 6)
+  const vertices = new Float32Array(576 * 36 * 7)
   let project, offset = 0
   function flush() {
     gl.bufferData(gl.ARRAY_BUFFER, vertices.subarray(0, offset), gl.DYNAMIC_DRAW)
-    gl.drawArrays(gl.TRIANGLES, 0, offset / 6)
+    gl.drawArrays(gl.TRIANGLES, 0, offset / 7)
     offset = 0
   }
 
-  function vertex(point, r, g, b) {
+  function vertex(point, r, g, b, a) {
     vertices[offset++] = point[0]
     vertices[offset++] = point[1]
     vertices[offset++] = point[2]
     vertices[offset++] = r
     vertices[offset++] = g
     vertices[offset++] = b
+    vertices[offset++] = a
   }
 
-  let mist = 0
-  function quad(a, b, c, d, color, shade = 1, haze = mist) {
+  // Warm light on the lit faces, cool sky bounce in the shaded ones.
+  function quad(a, b, c, d, color, shade = 1, haze = 0, alpha = 1) {
     if (offset === vertices.length) flush()
-    const light = shade * (1 - haze) / 255
-    const red = (color >> 16) * light + haze * 0.78
-    const green = (color >> 8 & 255) * light + haze * 0.88
-    const blue = (color & 255) * light + haze * 0.92
-    vertex(a, red, green, blue)
-    vertex(b, red, green, blue)
-    vertex(c, red, green, blue)
-    vertex(a, red, green, blue)
-    vertex(c, red, green, blue)
-    vertex(d, red, green, blue)
+    const dim = 1 - shade
+    const red = (color >> 16) / 255 * (shade * 1.03 - dim * 0.04)
+    const green = (color >> 8 & 255) / 255 * (shade + dim * 0.03)
+    const blue = (color & 255) / 255 * (shade * 0.98 + dim * 0.3)
+    for (const p of [a, b, c, a, c, d]) vertex(p, red, green, blue, alpha)
   }
 
   function box(x, y, north, width, height, depth, color, yaw = 0, grade = 0) {
@@ -131,7 +144,6 @@ export function createCoast(canvas) {
   function inView(p, radius) {
     project(corners[0], p.x, p.y, -p.n)
     const [x, , z] = corners[0]
-    mist = Math.min(0.6, Math.max(0, (z - 170) / 960))
     return Math.abs(x) <= z + radius
   }
 
@@ -158,6 +170,7 @@ export function createCoast(canvas) {
     for (const side of [-1, 1]) {
       const end = n + side * 53
       box(x, y + 22, end, 15, 68, 15, lime)
+      scenery.shadow(x, y, end, 11, 24)
       box(x, y - 2, end, 19, 20, 19, 0x9c5146)
       box(x, y + 8, end, 20, 3, 20, lime)
       for (const h of [13, 46, 55]) box(x, y + h, end, 16, 2, 16, teal)
@@ -185,6 +198,7 @@ export function createCoast(canvas) {
   }
 
   function cottage(x, n, roof, color) {
+    scenery.shadow(x, WATER, n, 7, 10)
     box(x, 1, n, 11, 6, 10, 0x874343)
     box(x, 4, n, 12, 0.8, 11, ink)
     box(x, roof / 2 - 1, n, 10, roof + 2, 9, lime)
@@ -193,6 +207,12 @@ export function createCoast(canvas) {
     for (const side of [-1, 1]) {
       box(x + side * 2, roof - 3, n, 1.6, 2.4, 9.2, teal)
       box(x, roof - 3, n + side * 2, 10.2, 2.4, 1.6, teal)
+      for (const d of [-2, 2]) {
+        box(x + d, roof - 3, n + side * 4.85, 0.18, 2.5, 0.2, lime)
+        box(x + side * 5.45, roof - 3, n + d, 0.2, 2.5, 0.18, lime)
+      }
+      box(x, 2.2, n + side * 5.05, 2.2, 3.4, 0.25, ink)
+      box(x, 4.2, n + side * 5.4, 3.4, 0.3, 1.2, color)
     }
   }
 
@@ -383,6 +403,7 @@ export function createCoast(canvas) {
 
   const edges = shoreline()
   let left = points(bands.length + 1), right = points(bands.length + 1)
+  let clock = 0
   function drawShore() {
     for (const columns of edges) {
       let previous = 0
@@ -399,10 +420,11 @@ export function createCoast(canvas) {
         }
         if (i && !(previous & outside)) {
           const shade = i % 3 === 1 ? 1 : 0.88
-          const haze = Math.max(0, Math.min(0.7, (right[0][2] - 90) / 630))
           for (let j = 0; j < bands.length; j++) {
-            quad(left[j], left[j + 1], right[j + 1], right[j], bands[j], j < 3 ? shade : 1, haze)
+            quad(left[j], left[j + 1], right[j + 1], right[j], bands[j], j < 3 ? shade : 1)
           }
+          // Surf breathing over the foot of the rock.
+          quad(left[3], left[4], right[4], right[3], 0xffffff, 1, 0, 0.3 + 0.25 * Math.sin(clock / 25 + i))
         }
         previous = outside
         const swap = left
@@ -462,17 +484,23 @@ export function createCoast(canvas) {
     }
   }
 
+  const scenery = createScenery((o, x, y, z) => project(o, x, y, z), corners, box, quad)
+
   return s => {
+    clock = s.clock
     const ratio = Math.min(2, window.devicePixelRatio)
     const w = Math.round(innerWidth * ratio), h = Math.round(innerHeight * ratio)
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
       gl.viewport(0, 0, w, h)
+      gl.uniform2f(size, w, h)
     }
     project = follow(s, w / h)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    scenery.sky(s, gl, flush)
     box(0, WATER - 1, 0, 2400, 2, 2400, 0x18508e)
+    scenery.water(s)
     for (const p of ground) {
       const height = p.kind === 'stairs' ? p.y - WATER : chalk
       box(p.x, p.y - height / 2, p.n, p.width, height, p.length,
@@ -484,6 +512,7 @@ export function createCoast(canvas) {
     }
     drawShore()
     whitecaps(s)
+    scenery.land(s)
     for (const span of spans) {
       for (const p of span.pads) {
         box(p.x, p.y, p.n, p.width, 0.14, p.length, 0xffb426, p.yaw)
@@ -503,7 +532,6 @@ export function createCoast(canvas) {
     saltFans(s)
     harborRails()
     dyeWorks()
-    mist = 0
     // Leave clearance for the follow camera when the courier passes under the spare.
     const rail = loft.y + 7
     for (const side of [-1, 1]) {
@@ -525,6 +553,17 @@ export function createCoast(canvas) {
     }
     box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
     box(home.x - 0.87, s.result ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)
+    scenery.dressing(s)
+    scenery.life(s)
+    const rig = s.parked ?? s
+    scenery.shadow(rig.x, rig.y, rig.n, 1.7)
+    if (s.parked) scenery.shadow(s.x, s.y, s.n, 0.7)
+    for (const post of tethers) {
+      const ray = rayPose(s, post)
+      // Only over its own perch or the quay, where there is ground to catch it.
+      if (ray.tethered) scenery.shadow(ray.x, post.y, ray.n, 1.8)
+      else if (s.result) scenery.shadow(ray.x, home.y, ray.n, 1.8)
+    }
     drawFlock(s, project, corners, box, quad)
     drawCourier(s, project, corners, solid, quad)
     flush()
