@@ -1,7 +1,7 @@
-import { WATER } from '../core/Constants.js'
+import { HZ, WATER } from '../core/Constants.js'
 import { rayPose } from '../gameplay/Rays.js'
 import { follow } from '../systems/Camera.js'
-import { ground, spans, home, loft, tethers, ROAD_WIDTH } from './Atlas.js'
+import { ground, spans, home, bell, needle, fans, mill, loft, tethers, ROAD_WIDTH } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
@@ -9,6 +9,7 @@ const faces = [[2,3,7,6], [0,1,5,4], [4,5,7,6], [0,1,3,2], [0,2,6,4], [1,3,7,5]]
 const light = [1, 0.5, 0.8, 0.67, 0.9, 0.72]
 const chalk = 0.55
 const bands = [0xffdcaa, 0xc45a42, 0x633a49, 0xedfff0, 0x5ae1cc, 0x159eb5]
+const lime = 0xfff8df, ink = 0x20354f, tile = 0xc34836, teal = 0x18737b
 
 // Cut the rock and the breakers from the same outline as the walkable cap.
 function shoreline() {
@@ -76,7 +77,7 @@ export function createCoast(canvas) {
   // Batch the island instead of uploading each stair and road section separately.
   const points = count => Array.from({ length: count }, () => new Float32Array(3))
   const corners = points(8)
-  const vertices = new Float32Array(384 * 36 * 6)
+  const vertices = new Float32Array(576 * 36 * 6)
   let project, offset = 0
   function flush() {
     gl.bufferData(gl.ARRAY_BUFFER, vertices.subarray(0, offset), gl.DYNAMIC_DRAW)
@@ -93,7 +94,8 @@ export function createCoast(canvas) {
     vertices[offset++] = b
   }
 
-  function quad(a, b, c, d, color, shade = 1, haze = 0) {
+  let mist = 0
+  function quad(a, b, c, d, color, shade = 1, haze = mist) {
     if (offset === vertices.length) flush()
     const light = shade * (1 - haze) / 255
     const red = (color >> 16) * light + haze * 0.78
@@ -115,10 +117,268 @@ export function createCoast(canvas) {
       const dz = (i & 4 ? 0.5 : -0.5) * depth
       project(corners[i], x + dx * cos - dz * sin, y + dy - dz * grade, -north + dx * sin + dz * cos)
     }
+    solid(color)
+  }
+
+  function solid(color) {
     for (let face = 0; face < 6; face++) {
       const [a, b, c, d] = faces[face]
       quad(corners[a], corners[b], corners[c], corners[d], color, light[face])
     }
+  }
+
+  // Test the whole skyline before projecting its individual faces.
+  function inView(p, radius) {
+    project(corners[0], p.x, p.y, -p.n)
+    const [x, , z] = corners[0]
+    mist = Math.min(0.6, Math.max(0, (z - 170) / 960))
+    return Math.abs(x) <= z + radius
+  }
+
+  // Turn a profile of heights and radii around a vertical axis.
+  function lathe(x, n, profile) {
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
+      const shade = 0.76 + 0.24 * Math.cos(a + 1)
+      for (let j = 0; j < profile.length; j++) {
+        const [y, r, color] = profile[j]
+        project(corners[2], x + r * Math.cos(a), y, -n - r * Math.sin(a))
+        project(corners[3], x + r * Math.cos(b), y, -n - r * Math.sin(b))
+        if (j) quad(corners[0], corners[1], corners[3], corners[2], color, shade)
+        corners[0].set(corners[2])
+        corners[1].set(corners[3])
+      }
+    }
+  }
+
+  function bellArch() {
+    const { x, y, n } = bell
+    if (!inView(bell, 170)) return
+    // Leave room for the full 9.4 m camera boom beyond the 32 m shelf.
+    for (const side of [-1, 1]) {
+      const end = n + side * 53
+      box(x, y + 22, end, 15, 68, 15, lime)
+      box(x, y - 2, end, 19, 20, 19, 0x9c5146)
+      box(x, y + 8, end, 20, 3, 20, lime)
+      for (const h of [13, 46, 55]) box(x, y + h, end, 16, 2, 16, teal)
+      for (const dz of [-3, 3]) {
+        box(x, y + 35, end + dz, 15.2, 10, 2.6, ink)
+        box(x + dz, y + 35, end, 2.6, 10, 15.2, ink)
+      }
+      box(x, y + 57, end, 19, 2, 19, ink)
+      lathe(x, end, [[y + 58, 10], [y + 63, 6, teal], [y + 67, 0, 0x389d95]])
+      box(x, y + 68, end, 1, 7, 1, ink)
+      box(x, y + 70, end + 4, 0.4, 3, 8, tile)
+      for (let i = 0; i < 3; i++) {
+        box(x, y + 53 - 3 * i, end - side * (9 + i * 3), 7, 5, 11 - 3 * i, lime)
+      }
+    }
+    box(x, y + 54, n, 6, 4, 94, ink)
+    box(x, y + 56, n, 7, 1, 94, tile)
+    lathe(x, n, [
+      [y + 15, 0], [y + 16, 3.6, ink], [y + 20, 3.6, 0xaa5032], [y + 22, 2, ink],
+      [y + 23, 18, 0x602c35], [y + 25, 18, 0xff9852], [y + 28, 14, 0xc75a2e],
+      [y + 30, 13, 0x873537], [y + 41, 11, 0xf27837], [y + 42, 11, 0xffb879],
+      [y + 46, 9, 0xc35930], [y + 49, 4, 0xed813b], [y + 53, 4, ink]
+    ])
+    for (let i = 0; i < 13; i++) box(x - 3 - i * 1.3, y + 0.04, n, 1.22, 0.06, 5, i % 4 ? 0xab6044 : ink)
+  }
+
+  function cottage(x, n, roof, color) {
+    box(x, 1, n, 11, 6, 10, 0x874343)
+    box(x, 4, n, 12, 0.8, 11, ink)
+    box(x, roof / 2 - 1, n, 10, roof + 2, 9, lime)
+    box(x, roof, n, 11, 1.6, 10, color)
+    box(x + 3, roof + 1, n + 2, 1.7, 5, 2, lime)
+    for (const side of [-1, 1]) {
+      box(x + side * 2, roof - 3, n, 1.6, 2.4, 9.2, teal)
+      box(x, roof - 3, n + side * 2, 10.2, 2.4, 1.6, teal)
+    }
+  }
+
+  function limeKiln() {
+    // Seaward of the bend so the chimney stays left of Bell at the first cut.
+    const kiln = { x: -327, n: -223, y: WATER }
+    if (!inView(kiln, 108)) return
+    const { x, n } = kiln
+    lathe(x, n, [
+      [WATER, 14], [9, 13, 0x984132], [17, 13, lime], [19, 14, tile],
+      [28, 8, lime], [30, 8, ink], [41, 6, lime], [45, 6, tile],
+      [50, 6, lime], [52, 7, ink], [52, 0, 0x462437]
+    ])
+    box(x, 12, n, 27, 8, 6, ink)
+    box(x, 11, n, 27.2, 4, 4, 0xf0733e)
+    for (let i = 0; i < 5; i++) {
+      cottage(x - 15 - 4 * i, n - 23 + i * 12, 12 + (i * 5) % 8, i % 2 ? teal : tile)
+    }
+  }
+
+  function basaltNeedle() {
+    if (!inView(needle, 180)) return
+    const { x, n, y } = needle
+    // Each course runs between two cross sections [height, west, east, half depth].
+    function rock(side, base, tip, color) {
+      for (let i = 0; i < 8; i++) {
+        const [h, l, r, d] = i & 2 ? tip : base
+        project(corners[i], x + side * (i & 1 ? r : l), y + h, -n - 8 + (i & 4 ? d : -d))
+      }
+      solid(color)
+    }
+    for (const side of [-1, 1]) {
+      const knee = [14, 43, 63, 10], shoulder = [24, 16, 55, 7]
+      rock(side, [-18, 44, 68, 11], knee, 0x39405e)
+      rock(side, knee, shoulder, 0x4d5b76)
+      rock(side, shoulder, [59, 8, 27, 5], 0x293a55)
+      rock(side, [14, 47, 60, 11], [62 + side * 6, 20, 26, 6], 0x475774)
+      rock(side, [16, 46, 56, 12], [48, 31, 36, 8], 0x63778b)
+      for (let i = 0; i < 4; i++) {
+        const u = 46 + i * 9
+        rock(side, [-18, u, u + 8, 15], [34 - i * 7 + side * 4, u - 10, u - 4, 9],
+          i % 2 ? ink : 0x4a536b)
+      }
+      for (let i = 0; i < 9; i++) box(x + side * 2, y + 0.04, n + 2 * i, 0.75, 0.06, 1.6, ink)
+    }
+    rock(1, [58, -27, 27, 5.2], [82, -2, 13, 4], ink)
+    rock(1, [61, -16, 24, 6], [87, 12, 13, 2], 0x435673)
+    rock(1, [59, -25, -16, 6], [76, -12, -10, 4], 0x63778b)
+  }
+
+  function saltFans(s) {
+    if (!inView(fans, 206)) return
+    const { x, n, y } = fans
+    for (const side of [-1, 1]) {
+      const hub = x + side * 49, axis = n - (side < 0 ? 26 : 0)
+      const height = 34 + side * 3
+      // Stepped brine pans sit below the road on the seaward side.
+      for (let i = 0; i < 3; i++) {
+        const level = y - i * 1.5 - 1
+        for (let j = 0; j < 3; j++) {
+          const px = hub + side * (i * 33 + 4), pn = axis + j * 21 - 33
+          box(px, (level + WATER) / 2, pn, 33, level - WATER, 21, lime)
+          box(px, level, pn, 31, 0.2, 19, [0xdd7381, 0xffab9a, 0xe5556f][(i + j) % 3])
+        }
+      }
+      for (const dz of [-24, -12, 12, 24]) {
+        if (side < 0 && dz > 0) continue
+        box(x + 21 * side, y, n + dz, 21, 0.04, 11, lime)
+        box(x + 21 * side, y, n + dz, 20, 0.06, 10, Math.abs(dz) > 20 ? 0xf68b86 : 0xeb6376)
+      }
+      lathe(hub, axis, [
+        [y - 2, 7], [y + 4, 7, tile], [y + 6, 7, ink], [y + height, 2, teal],
+        [y + height + 2, 0, ink]
+      ])
+      box(hub, y + height, axis, 4, 4, 17, ink, -0.27)
+      box(hub + 2.2, y + height, axis - 8, 5, 5, 5, tile, -0.27)
+      for (let i = 0; i < 3; i++) {
+        const a = i * Math.PI * 2 / 3 + side * 0.45 + s.ticks / HZ * (0.65 + side * 0.08)
+        const sin = Math.sin(a), cos = Math.cos(a)
+        // Pitch the disc back. Project the same three vanes onto the pans below.
+        function blade(from, to, left, right, color, shadow = false) {
+          for (let k = 0; k < 4; k++) {
+            const r = k < 2 ? from : to
+            const w = (k === 1 || k === 2 ? right : left) * (r + 2)
+            const u = sin * r + cos * w, v = cos * r - sin * w
+            if (shadow) {
+              project(corners[k], hub - 37 + 0.39 * (u - v), y + (side > 0 ? 0.08 : -2.38), -axis + 13 - v * 0.42)
+            } else {
+              project(corners[k], hub + 2 + 0.96 * u, y + height + v, -axis + 7 - u * 0.27 - v * 0.12)
+            }
+          }
+          quad(corners[0], corners[1], corners[2], corners[3], color)
+        }
+        blade(1, 22, -0.16, 0.26, 0x955669, true)
+        blade(1, 22, -0.16, -0.09, ink)
+        blade(1, 17, -0.09, 0.26, 0xfffdf4)
+        blade(17, 19, -0.09, 0.26, tile)
+        blade(19, 22, -0.09, 0.26, 0xfffdf4)
+        blade(1, 22, 0.26, 0.3, teal)
+      }
+    }
+    for (const dz of [-16, 16]) box(x + 44, y + 5, n + dz, 0.6, 14, 0.6, ink)
+    box(x + 44, y + 12, n, 0.7, 0.7, 34, ink)
+    for (let i = -3; i <= 3; i++) {
+      box(x + 44, y + 8, n + 4 * i, 0.2, 8, 3.5, i % 2 ? teal : lime)
+    }
+  }
+
+  function harborRails() {
+    if (!inView(home, 165)) return
+    const { x, n, y } = home
+    for (const side of [-1, 1]) {
+      // The painted tracks leave the quay as two flared, upturned launch rails.
+      box(x + 8 * side, y + 0.03, n - 6, 3.8, 0.05, 12, tile)
+      for (let i = 0; i < 10; i++) {
+        for (let k = 0; k < 8; k++) {
+          const t = (i + (k & 4 ? 1 : 0)) / 10
+          const u = 8 + 17 * t * t
+          const h = 39 * t * t * t
+          project(corners[k], x + side * u + (k & 1 ? 1.9 : -1.9),
+            y + h - (k & 2 ? 0 : 3 + t * 4), -n + 12 + t * (66 - 21 * t))
+        }
+        solid(i === 8 ? lime : 0xff3826)
+        if (i === 5 || i === 7) {
+          const t = i / 10, height = 39 * t * t * t - 2.5
+          box(x + side * (8 + 17 * t * t), (height + WATER) / 2 - 1,
+            n - 12 - t * (66 - 21 * t), 2, height - WATER, 3, ink)
+        }
+      }
+      // Hang folded bolts of cloth on the lines between the waterfront houses.
+      for (let i = 0; i < 5; i++) {
+        const u = side * (36 + i * 11)
+        cottage(x + u, n - 29 - i % 2 * 4, 10 + (i * 3) % 5, i % 2 ? tile : teal)
+        if (i % 2 === 0) box(x + u, y + 12, n - 25, 0.65, 25, 0.65, ink)
+      }
+      for (let i = 0; i < 12; i++) {
+        const u = x + side * (38 + i * 3.65)
+        const a = 2 * Math.sin(i % 6 * Math.PI / 6), b = 2 * Math.sin((i % 6 + 1) * Math.PI / 6)
+        const h = y + 23 - (a + b) / 2, length = 5 + i % 3
+        box(u, h, n - 25, 0.3, 0.3, 3.8, ink, Math.PI / 2, side * (a - b) / 3.65)
+        box(u, h - length / 2, n - 25, 3.1, length, 0.2, [lime, tile, teal, 0x4089bc][i % 4])
+        box(u, h - length + 0.6, n - 25, 3.1, 0.4, 0.3, ink)
+      }
+    }
+  }
+
+  const aqueduct = ground.filter(p => p.kind === 'road' && p.n === mill.n && p.grade)
+  function dyeWorks() {
+    const blue = 0x1856a2
+    for (const p of aqueduct) {
+      if (!inView(p, p.length)) continue
+      for (const side of [-1, 1]) {
+        const edge = p.n + side * p.width / 2
+        box(p.x, p.y - 3, edge, 0.4, 6, p.length, blue, p.yaw, p.grade)
+        box(p.x, p.y - 1, edge, 0.7, 0.5, p.length, lime, p.yaw, p.grade)
+        box(p.x, p.y - 4, edge, 0.6, 1, p.length, 0x3dbbce, p.yaw, p.grade)
+        box(p.x, p.y, edge - side, 0.9, 0.03, p.length, blue, p.yaw, p.grade)
+        for (let i = 0; i < 12; i++) {
+          const t = (i - 5.5) * p.length / 12, h = p.y + t * p.grade
+          box(p.x + t, h - 6, edge, 3.5, 11, 2, lime)
+          box(p.x + t, h - 2, edge, 7, 2, 1.5, lime)
+        }
+      }
+    }
+    if (!inView(mill, 160)) return
+    const { x, y, n } = loft
+    // The sawtooth roofs flank the stair. Keep the spare against open sky.
+    for (const side of [-1, 1]) {
+      const end = x + side * 38
+      box(end, y + 9, n + 24, 45, 38, 18, lime)
+      box(end, y - 2, n + 24, 46, 15, 19, blue)
+      for (let i = 0; i < 3; i++) {
+        const px = end + 15 * (i - 1)
+        box(px, y + 27, n + 24, 20, 8, 15, teal, Math.PI / 2, 0.42)
+        box(px, y + 32, n + 24, 21, 2, 15, ink, Math.PI / 2, 0.42)
+        box(px, y + 18, n + 24, 9, 8, 18.2, ink)
+        box(px, y + 11, n + 13, 6, 15, 0.3, i % 2 ? blue : 0x3dbbce)
+        box(px, y + 18, n + 14, 7, 0.6, 3, ink)
+      }
+      for (const h of [8, 12, 16, 20, 24, 28]) {
+        box(x + side * 3, y, mill.n + h, 1.2, 0.08, 3.2, blue)
+      }
+    }
+    const chimney = x + 55
+    box(chimney, y + 41, n + 26, 7, 30, 8, ink)
+    for (const h of [46, 51, 56]) box(chimney, y + h, n + 26, 8, 2, 9, 0x3dbbce)
   }
 
   const edges = shoreline()
@@ -237,6 +497,13 @@ export function createCoast(canvas) {
       }
     }
     for (const p of s.spans) wovenRoad(p)
+    bellArch()
+    limeKiln()
+    basaltNeedle()
+    saltFans(s)
+    harborRails()
+    dyeWorks()
+    mist = 0
     // Leave clearance for the follow camera when the courier passes under the spare.
     const rail = loft.y + 7
     for (const side of [-1, 1]) {
@@ -246,6 +513,15 @@ export function createCoast(canvas) {
     if (!s.loftTaken) {
       box(loft.x, rail - 1.25, loft.n, 2.4, 2.5, 0.18, 0xffb426)
       box(loft.x, rail - 2, loft.n, 2.4, 0.14, 0.2, 0x29394a)
+      // Spread the corners over the rail so the spare reads from either approach.
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 8; i++) {
+          const edge = i & 1
+          project(corners[i], loft.x + side * (edge ? 2.6 : 1.2),
+            rail - (i & 2 ? 0 : edge ? 0.5 : 2.5), -loft.n + (i & 4 ? 0.09 : -0.09))
+        }
+        solid(0xffca33)
+      }
     }
     box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
     box(home.x - 0.87, s.result ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)

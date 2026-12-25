@@ -88,11 +88,11 @@ function place(s, extension) {
     if (p.y + relief + 0.2 < s.y + hood) continue
     block(p.x, p.n, p.width, p.length, WATER - relief, p.y, p.sin, p.cos, p.grade)
   }
-  // shortcut: graybox bounds until the finished arch and moving sails supply their own.
+  // The arch piers sit outside camera reach. The spare hangs over the path.
   const rail = loft.y + 7
   for (const side of [-1, 1]) block(loft.x + side * 3.2, loft.n, 0.2, 0.2, WATER, rail)
   block(loft.x, loft.n, 7, 0.3, rail, rail + 0.3)
-  if (!s.loftTaken) block(loft.x, loft.n, 2.4, 0.2, rail - 2.5, rail)
+  if (!s.loftTaken) block(loft.x, loft.n, 5.2, 0.2, rail - 2.5, rail)
   block(home.x, home.n, 0.13, 0.13, home.y, home.y + 4)
   for (const p of tethers) {
     if (!s.freed.includes(p.name)) block(p.x, p.n, 0.07, 0.07, p.y, p.y + 4.8)
