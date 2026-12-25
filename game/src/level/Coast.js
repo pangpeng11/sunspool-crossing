@@ -799,105 +799,157 @@ export function createCoast(canvas) {
      [0.11, 0.95, 0x6e6a5e], [0.38, 1.0, 0x5e5a4e], [0.64, 1.05, 0x8a8474]]
   ]
   function edgeProfileAt(x, n) {
-    // Overrides first: the profile must fit what the place is.
-    if (Math.hypot(x - home.x, n - home.n) < 120) return 5
-    if (Math.hypot(x - needle.x, n - needle.n) < 110) return 0
-    if (Math.hypot(x - bell.x, n - bell.n) < 110) return 0
-    if (Math.hypot(x - fans.x, n - fans.n) < 110) return 1
-    // Elsewhere a slow field walks the coast through cliff, terrace,
-    // boulder, beach and bank in long stretches.
+    // Slow field walks the coast through cliff, terrace, boulder, beach
+    // and bank in long stretches. Zone overrides ease in over ~45 m so
+    // strata bands morph into the next profile instead of stepping at a
+    // hard radius boundary.
     const field = 2.5 + 2.5 * Math.sin(x * 0.0062 + n * 0.0048 + Math.sin(x * 0.0021 - n * 0.0027) * 2.4)
-    return Math.min(4.999, Math.max(0, field))
+    let pick = Math.min(4.999, Math.max(0, field))
+    const easeTo = (target, cx, cn, radius) => {
+      const t = Math.min(1, Math.max(0, (radius + 22 - Math.hypot(x - cx, n - cn)) / 45))
+      pick += (target - pick) * t * t * (3 - 2 * t)
+    }
+    easeTo(5, home.x, home.n, 120)   // quay wall at the harbor
+    easeTo(0, needle.x, needle.n, 110) // cliff at Needle
+    easeTo(0, bell.x, bell.n, 110)     // cliff at Bell
+    easeTo(1, fans.x, fans.n, 110)     // stepped pans at Fans
+    return pick
   }
+  const mixRGB = (a, b, t) => [0, 1, 2].map(k =>
+    ((a >> (16 - 8 * k)) & 255) / 255 * (1 - t) + ((b >> (16 - 8 * k)) & 255) / 255 * t)
+  const packRGB = c => c.reduce((v, ch) => v * 256 + Math.round(Math.min(1, Math.max(0, ch)) * 255), 0)
   function islandSkirt(s) {
     for (const p of ground) {
       if (p.kind === 'stairs') continue
       if (Math.hypot(p.x - s.x, p.n - s.n) > p.length / 2 + (casting ? 120 : 230)) continue
-      for (const side of [-1, 1]) for (const end of p.kind === 'road' ? [false] : [false, true]) {
-        const span = end ? p.width : p.length
-        const count = Math.max(2, Math.round(span / 6))
-        let prev = null
-        for (let i = 0; i <= count; i++) {
-          const t = 2 * i / count - 1
-          const u = end ? t : side, v = end ? side : t
-          const ex = p.x + (u * p.width * p.cos + v * p.length * p.sin) / 2
-          const en = p.n + (v * p.length * p.cos - u * p.width * p.sin) / 2
-          const ey = p.y + p.grade * v * p.length / 2
-          // Outward normal of this edge in plan.
-          const ox = end ? v * p.sin : u * p.cos, on = end ? v * p.cos : -u * p.sin
-          // Smooth continuous noise: neighbouring samples agree, so the
-          // coast undulates instead of sawtoothing into shards.
-          const wobble = 0.5 + 0.5 * Math.sin(ex * 0.037 + en * 0.029 + Math.sin(ex * 0.011 - en * 0.013) * 2.2)
-          const reach = 3.6 + 6.4 * wobble + 1.4 * Math.sin(ex * 0.09 - en * 0.07)
-          // Blend the two nearest profiles; overrides are whole numbers,
-          // so they arrive unblended and the field eases between types.
-          const pick = edgeProfileAt(ex, en)
-          const lo = Math.floor(pick), hi = Math.min(5, lo + 1)
-          const mixT = pick - lo, ease = mixT * mixT * (3 - 2 * mixT)
-          const profA = edgeProfiles[lo], profB = edgeProfiles[hi]
-          const rows = [[ex, ey - 0.04, en]]
-          const colors = []
-          for (let j = 0; j < 6; j++) {
-            const rf = profA[j][0] + (profB[j][0] - profA[j][0]) * ease
-            const hf = profA[j][1] + (profB[j][1] - profA[j][1]) * ease
-            rows.push([ex + ox * reach * rf, ey + (WATER - ey) * hf, en + on * reach * rf])
-            colors.push(ease < 0.5 ? profA[j][2] : profB[j][2])
+      // One continuous coastline loop around the whole strip, not four
+      // independent edges. Samples share vertices with their neighbours,
+      // corners fan the outward normal around in steps (mitered, rounded
+      // joins instead of sharp wedge spikes or gaps), and reach, profile
+      // rows and strata colours are smoothed along arc length so bands
+      // run unbroken across segment and profile boundaries.
+      const hw = p.width / 2, hl = p.length / 2
+      const rect = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]]
+      const norms = [[0, -1], [1, 0], [0, 1], [-1, 0]]
+      const samples = []
+      for (let e = 0; e < 4; e++) {
+        const a = rect[e], b = rect[(e + 1) % 4]
+        const na = norms[e], nb = norms[(e + 1) % 4]
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+        const count = Math.max(2, Math.round(len / 4.5))
+        for (let i = 0; i < count; i++) {
+          const t = i / count
+          samples.push({ a: a[0] + (b[0] - a[0]) * t, b: a[1] + (b[1] - a[1]) * t, na, corner: false })
+        }
+        // Corner fan: same base point, normal slerped to the next edge.
+        for (let k = 0; k < 4; k++) {
+          const t = k / 4
+          const nx = na[0] + (nb[0] - na[0]) * t, ny = na[1] + (nb[1] - na[1]) * t
+          const m = Math.hypot(nx, ny) || 1
+          samples.push({ a: b[0], b: b[1], na: [nx / m, ny / m], corner: k > 0 })
+        }
+      }
+      for (const sm of samples) {
+        sm.ex = p.x + sm.a * p.cos + sm.b * p.sin
+        sm.en = p.n + sm.b * p.cos - sm.a * p.sin
+        sm.ey = p.y + p.grade * sm.b
+        sm.ox = sm.na[0] * p.cos + sm.na[1] * p.sin
+        sm.on = sm.na[1] * p.cos - sm.na[0] * p.sin
+        // Low-frequency erosion only: neighbouring samples agree, so the
+        // coast undulates in long swells instead of sawtooth shards.
+        sm.wobble = 0.5 + 0.5 * Math.sin(sm.ex * 0.021 + sm.en * 0.017 +
+          Math.sin(sm.ex * 0.006 - sm.en * 0.007) * 2.2)
+        sm.reach = 5 + 3.6 * sm.wobble + 0.7 * Math.sin(sm.ex * 0.045 - sm.en * 0.038)
+        const pick = edgeProfileAt(sm.ex, sm.en)
+        const lo = Math.min(5, Math.floor(pick)), hi = Math.min(5, lo + 1)
+        const mixT = pick - lo, ease = mixT * mixT * (3 - 2 * mixT)
+        const profA = edgeProfiles[lo], profB = edgeProfiles[hi]
+        sm.kind = Math.round(pick)
+        // Rim row tucked 0.35 m inside the cap edge, 2 cm below it, so
+        // the skirt laps over the solid block corner with no seam.
+        sm.rows = [[sm.ex - sm.ox * 0.35, sm.ey - 0.02, sm.en - sm.on * 0.35]]
+        sm.colors = []
+        for (let j = 0; j < 6; j++) {
+          const rf = profA[j][0] + (profB[j][0] - profA[j][0]) * ease
+          const hf = profA[j][1] + (profB[j][1] - profA[j][1]) * ease
+          sm.rows.push([sm.ex + sm.ox * sm.reach * rf,
+            sm.ey + (WATER - sm.ey) * hf, sm.en + sm.on * sm.reach * rf])
+          sm.colors.push(mixRGB(profA[j][2], profB[j][2], ease))
+        }
+      }
+      // Smooth rows and colours along the loop (circular kernel, two
+      // passes). Strata heights/reach and tints then flow across corners
+      // and profile changes; no disconnected blocks, no hard seams.
+      const total = samples.length
+      for (let pass = 0; pass < 2; pass++) {
+        const srcRows = samples.map(sm => sm.rows.map(r => r.slice()))
+        const srcCols = samples.map(sm => sm.colors.map(c => c.slice()))
+        for (let i = 0; i < total; i++) {
+          for (let j = 0; j < 7; j++) for (let k = 0; k < 3; k++) {
+            samples[i].rows[j][k] = (srcRows[(i + total - 1) % total][j][k] +
+              2 * srcRows[i][j][k] + srcRows[(i + 1) % total][j][k]) / 4
           }
-          const kind = ease < 0.5 ? lo : hi
-          const tip = rows[rows.length - 1]
-          const blocked = ground.some(q => q !== p && insideStrip(q, tip[0], tip[2], 1))
-          if (prev && !blocked && !prev.blocked) {
-            for (let j = 0; j < 6; j++) {
-              const a = prev.rows[j], b = prev.rows[j + 1], c = rows[j + 1], d = rows[j]
-              project(corners[0], a[0], a[1], -a[2])
-              project(corners[1], b[0], b[1], -b[2])
-              project(corners[2], c[0], c[1], -c[2])
-              project(corners[3], d[0], d[1], -d[2])
-              quad(corners[0], corners[1], corners[2], corners[3], colors[j])
-            }
-            const near = Math.hypot(ex - s.x, en - s.n) < 190
-            const seed = hash2(Math.round(ex / 6), Math.round(en / 6))
-            if (near && kind === 5 && i % 2 === 0) {
-              // Quay: coping stones on the lip, wooden pilings in the water.
-              box(ex + ox * 0.5, ey - 0.18, en + on * 0.5, 2.6, 0.36, 1.1, 0xd8d0bc, Math.atan2(ox, on))
-              const px = ex + ox * (reach * 0.42), pn = en + on * (reach * 0.42)
-              box(px, (ey + WATER) / 2 - 0.6, pn, 0.42, ey - WATER + 1.6, 0.42, 0x5e4632)
-              box(px, WATER + 0.55, pn, 0.55, 0.3, 0.55, 0x7a5c3e)
-            } else if (near && kind === 2 && i % 2 === 0) {
-              // Boulder shore: clustered rocks, some with tide pools between.
-              const rx = ex + ox * reach * (0.7 + 0.4 * seed), rn = en + on * reach * (0.7 + 0.4 * seed)
-              const size = 1.4 + 2.4 * seed
-              box(rx, WATER + size * 0.2, rn, size * 1.5, size, size * 1.15, 0x6b5a52, seed * 6)
-              box(rx + size * 0.75, WATER + size * 0.1, rn + size * 0.4, size * 0.85, size * 0.6, size * 0.7, 0x8a7a6e, seed * 9)
-              if (seed > 0.62) box(rx - size * 0.9, WATER + 0.09, rn - size * 0.5, size * 1.3, 0.1, size, 0x3dbbce, seed * 4)
-            } else if (near && kind === 0 && seed > 0.9 && i % 4 === 0) {
-              // Cave notch in the cliff: dark recess under a rock lintel.
-              const cx = ex + ox * reach * 0.1, cn = en + on * reach * 0.1
-              const yaw = Math.atan2(ox, on)
-              box(cx, WATER + 1.7, cn, 3.4, 3.6, 1.2, 0x2e2430, yaw)
-              box(cx + ox * 0.7, WATER + 3.9, cn + on * 0.7, 4.4, 1.1, 2.2, 0xc9805a, yaw)
-              box(cx + ox * 1.6, WATER + 0.3, cn + on * 1.6, 2.6, 0.9, 1.8, 0x8a5a4a, yaw + 0.4)
-            } else if (near && kind === 4 && i % 2 === 0) {
-              // Grassy bank: tufts and a worn dirt patch above the waterline.
-              const gx = ex + ox * reach * 0.45, gn = en + on * reach * 0.45
-              const gy = ey + (WATER - ey) * 0.5
-              box(gx, gy + 0.35, gn, 0.9, 0.8, 0.9, 0x5a9d68, seed * 6)
-              box(gx + 0.8, gy + 0.22, gn + 0.5, 0.6, 0.55, 0.6, 0x7fae5e, seed * 9)
-            } else if (near && kind === 3 && seed > 0.78 && i % 3 === 0) {
-              // Beach: a tide pool and scattered shells stones on the shelf.
-              const tx = ex + ox * reach * 1.15, tn = en + on * reach * 1.15
-              box(tx, WATER + 0.08, tn, 3.2, 0.1, 2.2, 0x5ae1cc, seed * 5)
-              box(tx + 2.2, WATER + 0.18, tn + 1.1, 0.7, 0.4, 0.6, 0xfff3d8, seed * 8)
-            } else if (wobble > 0.88 && i % 3 === 0 && near) {
-              // Rock outcrop on some headlands, half in the surf.
-              const rx = ex + ox * reach * 0.95, rn = en + on * reach * 0.95
-              const size = 1.6 + 2.6 * hash2(rx, rn)
-              box(rx, WATER + size * 0.22, rn, size * 1.5, size, size * 1.15, 0x6b4a52, wobble * 6)
-              box(rx + size * 0.7, WATER + size * 0.12, rn + size * 0.4, size * 0.85, size * 0.62, size * 0.7, 0x8a5a4a, wobble * 9)
-              box(rx, WATER + size * 0.62, rn, size * 0.8, size * 0.34, size * 0.6, 0x5a9d68, wobble * 4)
-            }
+          for (let j = 0; j < 6; j++) for (let k = 0; k < 3; k++) {
+            samples[i].colors[j][k] = (srcCols[(i + total - 1) % total][j][k] +
+              2 * srcCols[i][j][k] + srcCols[(i + 1) % total][j][k]) / 4
           }
-          prev = { rows, blocked }
+        }
+      }
+      for (let i = 0; i < total; i++) {
+        const sm = samples[i], next = samples[(i + 1) % total]
+        // Never skip a segment: where the skirt passes under a joining
+        // strip the solid block hides it, and the visible part fills the
+        // join instead of leaving a hole at the seam.
+        for (let j = 0; j < 6; j++) {
+          const a = sm.rows[j], b = sm.rows[j + 1], c = next.rows[j + 1], d = next.rows[j]
+          project(corners[0], a[0], a[1], -a[2])
+          project(corners[1], b[0], b[1], -b[2])
+          project(corners[2], c[0], c[1], -c[2])
+          project(corners[3], d[0], d[1], -d[2])
+          quad(corners[0], corners[1], corners[2], corners[3], packRGB(sm.colors[j]))
+        }
+        const { ex, en, ey, ox, on, reach, kind, wobble } = sm
+        const near = Math.hypot(ex - s.x, en - s.n) < 190
+        if (!near || sm.corner) continue
+        const seed = hash2(Math.round(ex / 6), Math.round(en / 6))
+        if (kind === 5 && i % 2 === 0) {
+          // Quay: coping stones on the lip, wooden pilings in the water.
+          box(ex + ox * 0.5, ey - 0.18, en + on * 0.5, 2.6, 0.36, 1.1, 0xd8d0bc, Math.atan2(ox, on))
+          const px = ex + ox * (reach * 0.42), pn = en + on * (reach * 0.42)
+          box(px, (ey + WATER) / 2 - 0.6, pn, 0.42, ey - WATER + 1.6, 0.42, 0x5e4632)
+          box(px, WATER + 0.55, pn, 0.55, 0.3, 0.55, 0x7a5c3e)
+        } else if (kind === 2 && i % 2 === 0) {
+          // Boulder shore: clustered rocks, some with tide pools between.
+          const rx = ex + ox * reach * (0.7 + 0.4 * seed), rn = en + on * reach * (0.7 + 0.4 * seed)
+          const size = 1.4 + 2.4 * seed
+          box(rx, WATER + size * 0.2, rn, size * 1.5, size, size * 1.15, 0x6b5a52, seed * 6)
+          box(rx + size * 0.75, WATER + size * 0.1, rn + size * 0.4, size * 0.85, size * 0.6, size * 0.7, 0x8a7a6e, seed * 9)
+          if (seed > 0.62) box(rx - size * 0.9, WATER + 0.09, rn - size * 0.5, size * 1.3, 0.1, size, 0x3dbbce, seed * 4)
+        } else if (kind === 0 && seed > 0.9 && i % 4 === 0) {
+          // Cave notch in the cliff: dark recess under a rock lintel.
+          const cx = ex + ox * reach * 0.1, cn = en + on * reach * 0.1
+          const yaw = Math.atan2(ox, on)
+          box(cx, WATER + 1.7, cn, 3.4, 3.6, 1.2, 0x2e2430, yaw)
+          box(cx + ox * 0.7, WATER + 3.9, cn + on * 0.7, 4.4, 1.1, 2.2, 0xc9805a, yaw)
+          box(cx + ox * 1.6, WATER + 0.3, cn + on * 1.6, 2.6, 0.9, 1.8, 0x8a5a4a, yaw + 0.4)
+        } else if (kind === 4 && i % 2 === 0) {
+          // Grassy bank: tufts and a worn dirt patch above the waterline.
+          const gx = ex + ox * reach * 0.45, gn = en + on * reach * 0.45
+          const gy = ey + (WATER - ey) * 0.5
+          box(gx, gy + 0.35, gn, 0.9, 0.8, 0.9, 0x5a9d68, seed * 6)
+          box(gx + 0.8, gy + 0.22, gn + 0.5, 0.6, 0.55, 0.6, 0x7fae5e, seed * 9)
+        } else if (kind === 3 && seed > 0.78 && i % 3 === 0) {
+          // Beach: a tide pool and scattered shells stones on the shelf.
+          const tx = ex + ox * reach * 1.15, tn = en + on * reach * 1.15
+          box(tx, WATER + 0.08, tn, 3.2, 0.1, 2.2, 0x5ae1cc, seed * 5)
+          box(tx + 2.2, WATER + 0.18, tn + 1.1, 0.7, 0.4, 0.6, 0xfff3d8, seed * 8)
+        } else if (wobble > 0.88 && i % 3 === 0) {
+          // Rock outcrop on some headlands, half in the surf.
+          const rx = ex + ox * reach * 0.95, rn = en + on * reach * 0.95
+          const size = 1.6 + 2.6 * hash2(rx, rn)
+          box(rx, WATER + size * 0.22, rn, size * 1.5, size, size * 1.15, 0x6b4a52, wobble * 6)
+          box(rx + size * 0.7, WATER + size * 0.12, rn + size * 0.4, size * 0.85, size * 0.62, size * 0.7, 0x8a5a4a, wobble * 9)
+          box(rx, WATER + size * 0.62, rn, size * 0.8, size * 0.34, size * 0.6, 0x5a9d68, wobble * 4)
         }
       }
     }
