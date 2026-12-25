@@ -80,6 +80,7 @@ export function start(canvas, status, progress) {
   const raysEl = el('rays'), nextEl = el('objective-next')
   const speedEl = el('speed'), barEl = el('speed-bar'), gaugeEl = el('gauge')
   const sailIcons = el('sail-icons'), sailNote = el('sail-note')
+  const driftChip = el('drift-chip'), speedlines = el('speedlines')
   const pauseEl = el('pause'), finishEl = el('finish')
   const rayPath = 'M1 11Q7 3 12 6Q17 3 23 11Q16 9 12 13Q8 9 1 11Z'
   raysEl.innerHTML = tethers.map(p =>
@@ -102,13 +103,14 @@ export function start(canvas, status, progress) {
     if (!before || alpha >= 1) return s
     const r = { ...s }
     for (const key of ['x', 'n', 'y', 'pitch', 'speed', 'walkSpeed', 'gait', 'bank', 'dive',
-      'steer', 'roll', 'corner', 'sway', 'boom', 'aim', 'clock']) {
+      'steer', 'roll', 'corner', 'sway', 'boom', 'aim', 'clock', 'slip', 'driftDist', 'boostTicks']) {
       if (typeof before[key] === 'number' && typeof s[key] === 'number') {
         r[key] = before[key] + (s[key] - before[key]) * alpha
       }
     }
     r.heading = angle(before.heading, s.heading, alpha)
     r.yaw = angle(before.yaw, s.yaw, alpha)
+    if (before.velHeading !== undefined && s.velHeading !== undefined) r.velHeading = angle(before.velHeading, s.velHeading, alpha)
     const strideDelta = ((s.stride - before.stride + 1.5) % 1) - 0.5
     r.stride = (before.stride + strideDelta * alpha + 1) % 1
     if (before.fallY !== null && s.fallY !== null && before.fallY !== undefined) {
@@ -175,7 +177,7 @@ export function start(canvas, status, progress) {
     }
     const riding = !s.parked
     const speed = Math.abs(riding ? s.speed : s.walkSpeed || 0)
-    const cap = riding ? TRIKE.caps[s.panels] : 8
+    const cap = riding ? TRIKE.caps[s.panels] + (s.boostTicks > 0 ? s.boostPower : 0) : 8
     speedEl.textContent = speed.toFixed(0)
     barEl.style.width = Math.min(100, speed / cap * 100) + '%'
     gaugeEl.style.opacity = riding ? 1 : 0.82
@@ -185,9 +187,18 @@ export function start(canvas, status, progress) {
       sailIcons.innerHTML = [0, 1].map(i =>
         `<span class="${i < s.panels ? '' : 'spent'}">▲</span>`).join('')
       sailNote.textContent = riding
-        ? s.panels + (s.panels === 1 ? ' sail' : ' sails') + ' · cap ' + cap + ' m/s'
+        ? s.panels + (s.panels === 1 ? ' sail' : ' sails') + ' · cap ' + TRIKE.caps[s.panels] + ' m/s'
         : 'on foot'
     }
+    // Drift meter / boost chip + speed-line vignette.
+    const driftText = s.boostTicks > 0 ? 'BOOST!'
+      : s.drifting || s.driftDist > 0 ? 'DRIFT ' + Math.floor(s.driftDist) + ' m' +
+        (s.driftDist >= 25 ? ' · release Shift!' : ' / 25 m')
+      : ''
+    if (driftChip.textContent !== driftText) driftChip.textContent = driftText
+    driftChip.classList.toggle('on', !!driftText)
+    driftChip.classList.toggle('boost', s.boostTicks > 0)
+    speedlines.classList.toggle('on', s.boostTicks > 0)
     // Pause / completion sheets.
     if (s.phase !== shownPhase || s.confirm !== shownConfirm) {
       const was = shownPhase

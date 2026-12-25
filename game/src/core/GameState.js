@@ -10,7 +10,8 @@ export function newRun() {
     ...start, safe: start, heading, yaw: heading, pitch: CAMERA.pitch,
     lookTicks: 0, reverseView: false, viewSpeed: 0, boom: CAMERA.distance, aim: 1.9,
     parked: { ...rig, heading, safe: rig }, panels: 2, speed: 0, bank: 0,
-    roll: 0, corner: 0, steer: 0, dive: 0, wake: [], stride: 0, sway: 0, gait: 0, walkSpeed: 0,
+    roll: 0, corner: 0, steer: 0, dive: 0, wake: [], velHeading: heading, slip: 0,
+    drifting: false, driftHeld: false, driftDist: 0, boostTicks: 0, boostPower: 0, stride: 0, sway: 0, gait: 0, walkSpeed: 0,
     spans: [], weaveTicks: 0, loftTaken: false, pin: 'Bell',
     phase: 'play', confirm: false, freed: [], signalHeading: 0, result: null,
     ticks: 0, fall: 0, fallY: null, fallVx: 0, fallVn: 0, fallVy: 0, splash: 0, recovered: 0, clock: 0, released: {}, raisedAt: 0

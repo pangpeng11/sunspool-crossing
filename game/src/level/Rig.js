@@ -98,7 +98,7 @@ export function drawCourier(s, project, corners, solid, quad) {
   part(0, 0.48, -1.05, 0.52, 0.13, 0.12, dive ? 0xff2010 : 0xc84134)
   part(0, 0.59, 0.83, 0.14, 0.74, 0.16, 0x244569, 0, -0.23)
   part(0, 1.29, 0.6, 1.07, 0.09, 0.1, 0x182744)
-  const wind = s.parked ? 0 : Math.abs(s.speed) / TRIKE.caps[2]
+  const wind = s.parked ? 0 : Math.abs(s.speed) / TRIKE.caps[2] + Math.abs(s.slip || 0) * 0.45 + (s.boostTicks ? 0.25 : 0)
   const time = (s.clock || 0) / 60
   // Ambient breeze blows toward the north-west; crosswind is its lateral
   // component against the heading, apparent wind grows with speed.

@@ -19,7 +19,7 @@ Then open http://localhost:8080.
 | Key | Action |
 |---|---|
 | W A S D | Walk, or drive and steer (S brakes and reverses) |
-| Shift | Run |
+| Shift | Run on foot; hold while riding to drift, release after 25 m of slide for a boost |
 | Space | Stop the trike |
 | E | Mount, park, release, raise, take a sail |
 | Q (hold) | Weave a sail into a bridge |

@@ -130,13 +130,15 @@ export function follow(s, aspect) {
   const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw)
   const pitch = tilt(s)
   const up = Math.cos(pitch), down = Math.sin(pitch)
+  // Boost widens the view a touch; focal length eases with boost left.
+  const focal = 1.7 - 0.2 * Math.min(1, (s.boostTicks || 0) / HZ)
   return (out, x, y, z) => {
     x -= s.x
     y -= height
     z += s.n
     const ahead = x * sin - z * cos
-    out[0] = 1.7 * (x * cos + z * sin) / aspect
-    out[1] = 1.7 * (y * up + ahead * down)
+    out[0] = focal * (x * cos + z * sin) / aspect
+    out[1] = focal * (y * up + ahead * down)
     out[2] = distance + ahead * up - y * down
   }
 }

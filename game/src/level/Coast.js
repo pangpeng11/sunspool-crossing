@@ -760,7 +760,7 @@ export function createCoast(canvas) {
       if (y === null) { if (pts.length && pts[pts.length - 1]) pts.push(null); return }
       const last = pts[pts.length - 1]
       if (last && Math.hypot(x - last.x, n - last.n) < 0.75) return
-      pts.push({ x, n, y, clock: s.clock })
+      pts.push({ x, n, y, clock: s.clock, drift: !!s.drifting })
       if (pts.length > 420) pts.splice(0, pts.length - 420)
     })
   }
@@ -773,8 +773,9 @@ export function createCoast(canvas) {
         if (age > 1800) continue
         if (Math.hypot(b.x - s.x, b.n - s.n) > 170) continue
         const dx = b.x - a.x, dn = b.n - a.n, len = Math.hypot(dx, dn) || 1
-        const px = -dn / len * 0.17, pn = dx / len * 0.17
-        const alpha = 0.3 * Math.exp(-age / 900)
+        const half = b.drift ? 0.27 : 0.17
+        const px = -dn / len * half, pn = dx / len * half
+        const alpha = (b.drift ? 0.55 : 0.3) * Math.exp(-age / 900)
         project(corners[0], a.x - px, a.y + 0.032, -a.n + pn)
         project(corners[1], a.x + px, a.y + 0.032, -a.n - pn)
         project(corners[2], b.x + px, b.y + 0.032, -b.n - pn)
@@ -917,6 +918,17 @@ export function createCoast(canvas) {
       // Only over its own perch or the quay, where there is ground to catch it.
       if (ray.tethered) scenery.shadow(ray.x, post.y, ray.n, 1.8)
       else if (s.result) scenery.shadow(ray.x, home.y, ray.n, 1.8)
+    }
+    if (s.drifting) {
+      const sin = Math.sin(s.heading), cos = Math.cos(s.heading)
+      for (let i = 0; i < 10; i++) {
+        const age = ((s.clock * 2 + i * 7) % 24) / 24
+        const side = i % 2 ? 1 : -1
+        const back = 0.8 + age * 3.2, out = side * (1 + age * 1.4)
+        const dx = s.x + out * cos - back * sin, dn = s.n - out * sin - back * cos
+        const size = 0.22 + age * 0.55
+        box(dx, s.y + 0.18 + age * 0.55, dn, size, size * 0.55, size, 0xdcc7a0)
+      }
     }
     drawFlock(s, project, corners, box, quad)
     drawCourier(s, project, corners, solid, quad)
