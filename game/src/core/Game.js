@@ -80,7 +80,7 @@ export function start(canvas, status, progress) {
   const raysEl = el('rays'), nextEl = el('objective-next')
   const speedEl = el('speed'), barEl = el('speed-bar'), gaugeEl = el('gauge')
   const sailIcons = el('sail-icons'), sailNote = el('sail-note')
-  const driftChip = el('drift-chip'), speedlines = el('speedlines')
+  const driftChip = el('drift-chip')
   const pauseEl = el('pause'), finishEl = el('finish')
   const rayPath = 'M1 11Q7 3 12 6Q17 3 23 11Q16 9 12 13Q8 9 1 11Z'
   raysEl.innerHTML = tethers.map(p =>
@@ -190,7 +190,7 @@ export function start(canvas, status, progress) {
         ? s.panels + (s.panels === 1 ? ' sail' : ' sails') + ' · cap ' + TRIKE.caps[s.panels] + ' m/s'
         : 'on foot'
     }
-    // Drift meter / boost chip + speed-line vignette.
+    // Drift meter / boost chip.
     const driftText = s.boostTicks > 0 ? 'BOOST!'
       : s.drifting || s.driftDist > 0 ? 'DRIFT ' + Math.floor(s.driftDist) + ' m' +
         (s.driftDist >= 25 ? ' · release Shift!' : ' / 25 m')
@@ -198,7 +198,6 @@ export function start(canvas, status, progress) {
     if (driftChip.textContent !== driftText) driftChip.textContent = driftText
     driftChip.classList.toggle('on', !!driftText)
     driftChip.classList.toggle('boost', s.boostTicks > 0)
-    speedlines.classList.toggle('on', s.boostTicks > 0)
     // Pause / completion sheets.
     if (s.phase !== shownPhase || s.confirm !== shownConfirm) {
       const was = shownPhase

@@ -10,7 +10,7 @@ import { drawCourier } from './Rig.js'
 // Permanent daylight. Positions and directions are [x, y, z] with north at -z.
 export const LOW_POLY_DAY_LIGHTING = {
   exposure: 1,
-  key: { color: 0xfff1d6, intensity: 2.2, from: [36, 16, 30] }, // SE, ~19 deg up: disc and rays stay in frame
+  key: { color: 0xfff1d6, intensity: 2.2, from: [36, 16, 30] }, // SE, ~19 deg up
   hemisphere: { sky: 0x8ecae6, ground: 0x6b5b4b, intensity: 1.1 },
   rim: { color: 0xe0f2fe, intensity: 0.65, from: [-25, 20, -30] },
   // maxFog below 1 keeps the Bell and Needle readable past `far`.
@@ -1097,12 +1097,5 @@ export function createCoast(canvas) {
     gl.uniform1f(flatShade, 0)
     drawWorld(s)
     flush()
-    gl.uniform1f(flatShade, 1)
-    gl.depthMask(false)
-    gl.disable(gl.DEPTH_TEST)
-    scenery.sunrays(s)
-    flush()
-    gl.enable(gl.DEPTH_TEST)
-    gl.depthMask(true)
   }
 }

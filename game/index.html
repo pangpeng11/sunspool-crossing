@@ -52,9 +52,6 @@
     font-size: 13px; font-weight: 800; letter-spacing: .05em; text-align: center; }
   #drift-chip.on { display: block; }
   #drift-chip.boost { background: var(--gold); color: var(--ink); }
-  #speedlines { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .18s;
-    background: radial-gradient(ellipse at center, transparent 55%, rgba(255,245,220,.20) 100%); }
-  #speedlines.on { opacity: 1; }
 
   /* Contextual action prompt, bottom center */
   #status { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
@@ -132,7 +129,6 @@
 <canvas aria-label="Sunspool Crossing" aria-describedby="status objective progress"></canvas>
 <svg id="chart" aria-label="North-up chart. Press M to open or close."></svg>
 
-<div id="speedlines"></div>
 <div id="hud">
   <section id="objective" class="card" aria-label="Objective">
     <h1>Sunspool Crossing</h1>
