@@ -113,6 +113,23 @@ export function createScenery(project, corners, box, quad, lighting) {
     disc(cx, y + 0.125, cn, r * 0.8, r * 0.8, color, alpha)
   }
 
+  // Detailing kit (low-poly research: silhouette, secondary forms, one-segment
+  // trim catching light, vertex-color variation, baked AO at contact).
+  const tone = (c, f) => {
+    const m = v => Math.max(0, Math.min(255, Math.round(v * f)))
+    return m(c >> 16) << 16 | m(c >> 8 & 255) << 8 | m(c & 255)
+  }
+  function ao(x, y, n, r) { // baked contact gradient, two soft discs
+    disc(x, y + 0.03, n, r, r * 0.85, 0x2b2118, 0.16)
+    disc(x, y + 0.04, n, r * 0.62, r * 0.52, 0x2b2118, 0.22)
+  }
+  // Flat detail quad on a vertical face: u along yaw, v up, off outward.
+  function face(x, y, n, yaw, u0, v0, u1, v1, off, color, alpha = 1) {
+    const c = Math.cos(yaw), s2 = Math.sin(yaw)
+    const at = (u, v) => [x + u * c + off * s2, y + v, n - u * s2 + off * c]
+    flat([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], color, alpha)
+  }
+
   // Screen space: a vertex at depth 1 lands where its x and y say.
   function sky(s) {
     const far = (bearing, height) => {
@@ -155,7 +172,15 @@ export function createScenery(project, corners, box, quad, lighting) {
       if (k % 3 === 0) {
         for (const d of [-0.25, 0, 0.25]) flat([[x + d - 0.1, y, n], [x + d + 0.1, y, n],
           [x + d * 2.2, y + 0.55 - Math.abs(d), n], [x + d * 2.2, y + 0.55 - Math.abs(d), n]], d ? 0x4f7d5a : 0x6f9a5f)
-      } else if (k % 3 === 1) box(x, y + 0.08, n, 0.5, 0.2, 0.4, 0x8d7b78, k)
+        box(x, y + 0.62, n, 0.16, 0.16, 0.16, 0xe8c27a, k) // seed head
+      } else if (k % 3 === 1) {
+        box(x, y + 0.1, n, 0.55, 0.24, 0.45, 0x8d7b78, k)
+        box(x + 0.3, y + 0.07, n + 0.2, 0.35, 0.16, 0.3, tone(0x8d7b78, 1.12), k + 1)
+        face(x, y, n, k, -0.02, 0.02, 0.02, 0.2, 0.24, 0x4a3f3c)
+      } else {
+        box(x, y + 0.06, n, 0.7, 0.12, 0.55, tone(0xb9764f, 0.9), k) // flat road stone
+        face(x, y, n, k, -0.3, 0.1, 0.3, 0.14, 0.29, 0x5a9d68, 0.7)
+      }
     }
     // Stitch lines on the road, planks by the harbor.
     for (const p of ground) {
@@ -187,60 +212,157 @@ export function createScenery(project, corners, box, quad, lighting) {
         : [8, 7, 9, 8, 10, 7, 9]
       const kind = pool[Math.abs(k) % pool.length]
       shadow(x, y, n, 1.2)
+      ao(x, y, n, 1.5)
+      const wood = 0xc98a4b, darkWood = 0x6b3d2e, ink = 0x20354f
       if (kind === 0) {
-        box(x, y + 0.6, n, 1.2, 1.2, 1.2, 0xc98a4b, yaw)
-        box(x, y + 0.6, n, 1.26, 0.18, 1.26, 0x6b3d2e, yaw)
-        box(x + 0.2, y + 1.55, n, 0.75, 0.7, 0.75, 0xdca463, yaw + 0.5)
+        // Crate: plank body, edge battens, diagonal brace, stencil patch.
+        box(x, y + 0.6, n, 1.2, 1.2, 1.2, wood, yaw)
+        for (const f of [-0.62, 0.62]) {
+          face(x, y, n, yaw, -0.6, 0.08, 0.6, 0.2, f, darkWood)
+          face(x, y, n, yaw, -0.6, 1.0, 0.6, 1.12, f, darkWood)
+          face(x, y, n, yaw, -0.6, 0.2, -0.46, 1.0, f, tone(wood, 0.78))
+          face(x, y, n, yaw, 0.46, 0.2, 0.6, 1.0, f, tone(wood, 0.78))
+          face(x, y, n, yaw, -0.46, 0.2, 0.46, 0.34, f, tone(wood, 0.62)) // diagonal brace foot
+          face(x, y, n, yaw, -0.2, 0.45, 0.2, 0.75, f, 0xfff1d0, 0.85) // stencil patch
+        }
+        box(x, y + 1.24, n, 1.3, 0.1, 1.3, tone(wood, 1.12), yaw) // lid trim catching light
+        box(x + 0.2, y + 1.62, n, 0.75, 0.7, 0.75, 0xdca463, yaw + 0.5)
+        box(x + 0.2, y + 1.99, n, 0.82, 0.08, 0.82, darkWood, yaw + 0.5)
       } else if (kind === 1) {
+        // Barrels: bulged staves, three hoops, lid with rim.
         for (const d of [-0.5, 0.6]) {
-          box(x + d, y + 0.65, n + d / 2, 0.85, 1.3, 0.85, 0x9c5146, yaw + d)
-          for (const h of [0.3, 1]) box(x + d, y + h, n + d / 2, 0.92, 0.12, 0.92, 0x20354f, yaw + d)
+          const bx = x + d, bn = n + d / 2, c = [0x9c5146, 0xa9673f][d < 0 ? 0 : 1]
+          box(bx, y + 0.32, bn, 0.78, 0.64, 0.78, tone(c, 0.88), yaw + d)
+          box(bx, y + 0.78, bn, 0.92, 0.5, 0.92, c, yaw + d)
+          box(bx, y + 1.16, bn, 0.8, 0.3, 0.8, tone(c, 1.06), yaw + d)
+          for (const h of [0.22, 0.68, 1.14]) box(bx, y + h, bn, 0.97, 0.11, 0.97, ink, yaw + d)
+          for (let i = 0; i < 4; i++) face(bx, y, bn, yaw + d + i * Math.PI / 2, -0.03, 0.1, 0.03, 1.25, 0.47, tone(c, 0.6))
+          box(bx, y + 1.34, bn, 0.72, 0.07, 0.72, 0xe8c27a, yaw + d)
         }
       } else if (kind === 2) {
-        box(x, y + 2, n, 0.18, 4, 0.18, 0x20354f)
-        box(x, y + 4.15, n, 0.6, 0.6, 0.6, 0xffd36b, 0.78)
-        box(x, y + 4.55, n, 0.85, 0.18, 0.85, 0x20354f, 0.78)
+        // Lamp: flared base, collared post, caged lantern, warm glass, finial.
+        box(x, y + 0.18, n, 0.55, 0.36, 0.55, ink)
+        box(x, y + 0.5, n, 0.34, 0.3, 0.34, tone(ink, 1.25))
+        box(x, y + 2.1, n, 0.17, 3.4, 0.17, ink)
+        for (const h of [1.2, 2.6, 3.65]) box(x, y + h, n, 0.3, 0.14, 0.3, 0xc9a24b)
+        box(x, y + 4.15, n, 0.52, 0.62, 0.52, 0xffd36b)
+        box(x, y + 4.15, n, 0.34, 0.44, 0.34, 0xfff3b0)
+        for (const dx of [-0.3, 0.3]) for (const dn of [-0.3, 0.3])
+          box(x + dx, y + 4.15, n + dn, 0.07, 0.78, 0.07, ink)
+        box(x, y + 4.58, n, 0.9, 0.16, 0.9, ink, 0.78)
+        box(x, y + 4.78, n, 0.55, 0.2, 0.55, ink, 0.78)
+        box(x, y + 5.0, n, 0.12, 0.3, 0.12, 0xc9a24b)
+        disc(x, y + 0.05, n, 2.2, 2.2, 0xffd36b, 0.13) // warm pool
       } else if (kind === 3) {
-        for (const d of [-2, 0, 2]) box(x + d * Math.sin(yaw), y + 0.55, n + d * Math.cos(yaw), 0.18, 1.1, 0.18, 0x6b3d2e)
-        for (const h of [0.45, 0.9]) box(x, y + h, n, 0.1, 0.12, 4.2, 0xfff1d0, -yaw)
-      } else if (kind === 4) {
-        // Market stall with a striped awning.
-        box(x, y + 0.7, n, 2.2, 0.25, 1.2, 0x8a5a3a, yaw)
-        for (const d of [-1, 1]) box(x + d * Math.cos(yaw), y + 1.2, n - d * Math.sin(yaw), 0.14, 2.4, 0.14, 0x20354f)
-        for (let i = -2; i <= 2; i++) box(x + i * 0.5 * Math.cos(yaw), y + 2.5, n - i * 0.5 * Math.sin(yaw),
-          0.5, 0.18, 1.7, i % 2 ? 0xfff1d0 : 0xc34836, yaw)
-        for (let i = -1; i <= 1; i++) box(x + i * 0.6, y + 1, n, 0.4, 0.35, 0.4, [0xffb426, 0x5a9d68, 0xe5556f][i + 1], k)
-      } else if (kind === 5) {
-        // Handcart.
-        box(x, y + 0.75, n, 1.3, 0.55, 2, 0xa9673f, yaw)
-        for (const d of [-0.8, 0.8]) box(x + d * Math.cos(yaw), y + 0.45, n - d * Math.sin(yaw), 0.18, 0.9, 0.9, 0x20354f, yaw)
-        box(x, y + 1.2, n, 0.9, 0.45, 1.1, 0xe8c27a, yaw + 0.3)
-      } else if (kind === 6) {
-        // Signpost.
-        box(x, y + 1.1, n, 0.18, 2.2, 0.18, 0x6b3d2e)
-        box(x, y + 2, n, 1.5, 0.45, 0.12, 0xfff1d0, yaw)
-        box(x, y + 1.45, n, 1.2, 0.4, 0.12, 0x18737b, yaw + 1.2)
-      } else if (kind === 7) {
-        // Rocks and a bush.
-        box(x, y + 0.3, n, 1.4, 0.6, 1.1, 0x9a8d8a, k)
-        box(x + 0.7, y + 0.5, n + 0.4, 0.9, 1, 0.9, 0x4f8f5f, k + 0.6)
-        box(x + 0.7, y + 1.1, n + 0.4, 0.6, 0.6, 0.6, 0x6aa96c, k)
-      } else if (kind === 9) {
-        // Indigo agave rosette, the concept art's foreground plant.
-        for (let i = 0; i < 7; i++) {
-          const a = i * Math.PI * 2 / 7 + k, lean = 0.55 + 0.3 * hash(k + i)
-          flat([[x, y, n], [x + 0.22 * Math.cos(a + 1.57), y, n + 0.22 * Math.sin(a + 1.57)],
-            [x + lean * Math.cos(a), y + 1.5 + 0.5 * hash(k + i + 9), n + lean * Math.sin(a)],
-            [x + lean * Math.cos(a), y + 1.5, n + lean * Math.sin(a)]], i % 2 ? 0x2b3a6e : 0x3a4a86)
+        // Fence: capped posts, two rails, rope sagging between.
+        for (const d of [-2, 0, 2]) {
+          const px = x + d * Math.sin(yaw), pn = n + d * Math.cos(yaw)
+          box(px, y + 0.55, pn, 0.2, 1.1, 0.2, darkWood)
+          box(px, y + 1.16, pn, 0.32, 0.12, 0.32, tone(darkWood, 1.3), yaw)
+          ao(px, y, pn, 0.4)
         }
+        for (const h of [0.42, 0.86]) box(x, y + h, n, 0.09, 0.13, 4.2, 0xfff1d0, -yaw)
+        for (const d of [-1, 1]) for (let i = 0; i < 4; i++) {
+          const t0 = i / 4, t1 = (i + 1) / 4
+          const sag = t => 1.02 - 0.22 * Math.sin(t * Math.PI)
+          const at = t => [x + (d - 1 + 2 * t) * Math.sin(yaw), y + sag(t), n + (d - 1 + 2 * t) * Math.cos(yaw)]
+          flat([at(t0), at(t1), [at(t1)[0], at(t1)[1] - 0.05, at(t1)[2]], [at(t0)[0], at(t0)[1] - 0.05, at(t0)[2]]], 0x8a5a3a)
+        }
+      } else if (kind === 4) {
+        // Market stall: plank counter, striped canopy with scalloped edge, goods.
+        box(x, y + 0.45, n, 2.2, 0.9, 1.2, 0x8a5a3a, yaw)
+        for (let i = -2; i <= 2; i++) face(x, y, n, yaw, i * 0.44 - 0.03, 0.06, i * 0.44 + 0.03, 0.84, 0.62, tone(0x8a5a3a, 0.62))
+        box(x, y + 0.95, n, 2.35, 0.12, 1.35, tone(0x8a5a3a, 1.18), yaw)
+        for (const d of [-1, 1]) for (const e of [-0.5, 0.5])
+          box(x + d * Math.cos(yaw) + e * Math.sin(yaw), y + 1.55, n - d * Math.sin(yaw) + e * Math.cos(yaw), 0.13, 2.3, 0.13, ink)
+        for (let i = -2; i <= 2; i++) {
+          box(x + i * 0.5 * Math.cos(yaw), y + 2.78, n - i * 0.5 * Math.sin(yaw), 0.52, 0.16, 1.85,
+            i % 2 ? 0xfff1d0 : 0xc34836, yaw)
+          box(x + i * 0.5 * Math.cos(yaw) + 0.92 * Math.sin(yaw), y + 2.62, n - i * 0.5 * Math.sin(yaw) + 0.92 * Math.cos(yaw),
+            0.4, 0.22, 0.08, i % 2 ? 0xc34836 : 0xfff1d0, yaw) // scallop
+        }
+        for (let i = -1; i <= 1; i++) {
+          box(x + i * 0.65, y + 1.12, n, 0.5, 0.22, 0.5, darkWood, k) // basket
+          for (let j = 0; j < 4; j++) box(x + i * 0.65 + (j % 2 - 0.5) * 0.24, y + 1.32 + (j > 1 ? 0.16 : 0),
+            n + (Math.floor(j / 2) - 0.5) * 0.24, 0.2, 0.2, 0.2, [0xffb426, 0x5a9d68, 0xe5556f][i + 1], k + j)
+        }
+      } else if (kind === 5) {
+        // Handcart: slatted bed, spoked wheels, handles, sacks.
+        box(x, y + 0.72, n, 1.3, 0.18, 2, 0xa9673f, yaw)
+        for (const side of [-0.62, 0.62]) for (const h of [0.92, 1.14])
+          box(x + side * Math.cos(yaw), y + h, n - side * Math.sin(yaw), 0.08, 0.12, 2, tone(0xa9673f, 0.8), yaw)
+        for (const d of [-0.85, 0.85]) {
+          const wx = x + d * Math.cos(yaw), wn = n - d * Math.sin(yaw)
+          box(wx, y + 0.48, wn, 0.14, 0.96, 0.96, ink, yaw)
+          box(wx, y + 0.48, wn, 0.2, 0.3, 0.3, 0xc9a24b, yaw)
+          for (let i = 0; i < 4; i++) face(wx, y, wn, yaw + Math.PI / 2, -0.42, 0.44, 0.42, 0.52, d > 0 ? 0.09 : -0.09, 0xe8c27a)
+        }
+        for (const d of [-0.45, 0.45]) box(x + d * Math.cos(yaw) + 1.35 * Math.sin(yaw), y + 0.55,
+          n - d * Math.sin(yaw) + 1.35 * Math.cos(yaw), 0.09, 0.09, 0.9, darkWood, yaw)
+        box(x - 0.25, y + 1.05, n - 0.3, 0.8, 0.5, 0.9, 0xe8c27a, yaw + 0.3)
+        box(x + 0.3, y + 1.0, n + 0.45, 0.7, 0.42, 0.75, 0xd9b06a, yaw - 0.2)
+        box(x, y + 1.34, n, 0.55, 0.14, 0.6, 0xc34836, yaw + 0.15) // cloth over load
+      } else if (kind === 6) {
+        // Signpost: arrow planks, cloth, cap, base stones.
+        box(x, y + 1.15, n, 0.2, 2.3, 0.2, darkWood)
+        box(x, y + 2.38, n, 0.34, 0.16, 0.34, tone(darkWood, 1.3), yaw)
+        for (const [h, len, c, a] of [[2.05, 1.5, 0xfff1d0, yaw], [1.5, 1.2, 0x18737b, yaw + 1.2]]) {
+          box(x, y + h, n, len, 0.42, 0.1, c, a)
+          const tx = x + (len / 2 + 0.22) * Math.cos(a), tn = n - (len / 2 + 0.22) * Math.sin(a)
+          flat([[tx - 0.22 * Math.cos(a), y + h + 0.21, tn + 0.22 * Math.sin(a)],
+            [tx + 0.25 * Math.cos(a), y + h, tn - 0.25 * Math.sin(a)],
+            [tx - 0.22 * Math.cos(a), y + h - 0.21, tn + 0.22 * Math.sin(a)],
+            [tx - 0.22 * Math.cos(a), y + h - 0.21, tn + 0.22 * Math.sin(a)]], tone(c, 0.88))
+          face(x, y, n, a, -len / 2 + 0.12, h - 0.03, len / 2 - 0.12, h + 0.03, 0.07, tone(c, 0.7))
+        }
+        box(x + 0.28, y + 1.78, n, 0.3, 0.55, 0.06, 0xc34836, yaw) // hanging cloth
+        for (let i = 0; i < 3; i++) box(x + (i - 1) * 0.4, y + 0.12, n + (i % 2) * 0.3, 0.42, 0.24, 0.38, 0x9a8d8a, k + i)
+      } else if (kind === 7) {
+        // Rock cluster: faceted sizes, crack lines, mossy tops, layered bush.
+        box(x, y + 0.35, n, 1.5, 0.7, 1.15, 0x9a8d8a, k)
+        box(x - 0.55, y + 0.62, n + 0.3, 0.85, 0.95, 0.8, tone(0x9a8d8a, 1.1), k + 0.7)
+        box(x + 0.75, y + 0.22, n - 0.45, 0.7, 0.45, 0.65, tone(0x9a8d8a, 0.82), k + 1.4)
+        face(x - 0.55, y, n + 0.3, k + 0.7, -0.04, 0.25, 0.04, 1.0, 0.43, 0x4a3f3c)
+        face(x, y, n, k, -0.5, 0.62, 0.5, 0.7, 0.6, 0x5a9d68, 0.8) // moss tint
+        box(x + 0.85, y + 0.45, n + 0.55, 0.95, 0.9, 0.95, 0x4f8f5f, k + 0.6)
+        box(x + 0.7, y + 0.95, n + 0.45, 0.7, 0.65, 0.7, 0x6aa96c, k)
+        box(x + 1.05, y + 1.2, n + 0.7, 0.45, 0.45, 0.45, 0x86c47c, k + 1.1)
+      } else if (kind === 9) {
+        // Indigo agave: layered rosette, pale heart, dry outer leaves.
+        for (let i = 0; i < 9; i++) {
+          const a = i * Math.PI * 2 / 9 + k, lean = 0.55 + 0.35 * hash(k + i), h = 1.3 + 0.7 * hash(k + i + 9)
+          flat([[x, y, n], [x + 0.24 * Math.cos(a + 1.57), y, n + 0.24 * Math.sin(a + 1.57)],
+            [x + lean * Math.cos(a), y + h, n + lean * Math.sin(a)],
+            [x + lean * Math.cos(a), y + h, n + lean * Math.sin(a)]], i % 3 === 2 ? 0x8a7a4a : i % 2 ? 0x2b3a6e : 0x46589c)
+        }
+        box(x, y + 0.35, n, 0.4, 0.7, 0.4, 0x6a7ab8, k)
       } else if (kind === 10) {
-        // Stone cairn marking the way, as in the concept art.
-        for (let i = 0; i < 4; i++) box(x, y + 0.22 + i * 0.42, n, 1.1 - i * 0.22, 0.42, 0.9 - i * 0.18,
-          [0x9a8d8a, 0xb0a49c, 0x8d7b78, 0xc4b8ae][i], k + i * 0.4)
+        // Cairn: stacked courses, side stones, cap, moss.
+        for (let i = 0; i < 5; i++) box(x, y + 0.2 + i * 0.38, n, 1.15 - i * 0.2, 0.38, 0.95 - i * 0.16,
+          [0x9a8d8a, 0xb0a49c, 0x8d7b78, 0xc4b8ae, 0xa89a90][i], k + i * 0.4)
+        box(x, y + 2.18, n, 0.3, 0.3, 0.3, 0xc34836, k)
+        for (let i = 0; i < 3; i++) box(x + Math.cos(k + i * 2.1) * 0.85, y + 0.14, n + Math.sin(k + i * 2.1) * 0.85,
+          0.45, 0.28, 0.4, tone(0x9a8d8a, 0.85 + i * 0.12), k + i)
+        face(x, y, n, k, -0.4, 0.35, 0.4, 0.45, 0.5, 0x5a9d68, 0.75)
       } else {
-        box(x, y + 0.8, n, 0.35, 1.6, 0.35, 0x6b3d2e)
-        for (let i = 0; i < 3; i++) box(x, y + 1.8 + i * 0.7, n, 2.2 - i * 0.6, 0.9, 2.2 - i * 0.6,
-          [0x2f6b52, 0x3f8560, 0x5a9d68][i], k + i * 0.6)
+        // Tree: tapered trunk segments, branch stubs, layered canopy clusters.
+        box(x, y + 0.45, n, 0.52, 0.9, 0.52, tone(darkWood, 0.85), k)
+        box(x, y + 1.25, n, 0.38, 0.9, 0.38, darkWood, k + 0.4)
+        box(x, y + 2.0, n, 0.26, 0.8, 0.26, tone(darkWood, 1.15), k + 0.8)
+        for (let i = 0; i < 3; i++) {
+          const a = k + i * 2.1
+          box(x + 0.55 * Math.cos(a), y + 2.15 + i * 0.22, n + 0.55 * Math.sin(a), 0.16, 0.16, 1.1, darkWood, -a)
+        }
+        const greens = [0x2f6b52, 0x3f8560, 0x5a9d68, 0x74b874]
+        for (let i = 0; i < 4; i++) {
+          const a = k + i * 1.7, r = i ? 0.85 : 0
+          box(x + r * Math.cos(a), y + 2.9 + i * 0.42, n + r * Math.sin(a),
+            2.3 - i * 0.42, 1.05, 2.3 - i * 0.42, greens[i], k + i * 0.6)
+        }
+        for (let i = 0; i < 5; i++) { // fruit dots
+          const a = k * 3 + i * 1.26
+          box(x + 1.05 * Math.cos(a), y + 2.7 + 0.35 * hash(k + i), n + 1.05 * Math.sin(a), 0.17, 0.17, 0.17, 0xffb426)
+        }
       }
     }
   }
@@ -270,10 +392,21 @@ export function createScenery(project, corners, box, quad, lighting) {
       const x = home.x + (i % 2 ? 1 : -1) * (44 + i * 9), n = home.n - 55 - (i % 3) * 11
       if (!near(s, { x, n }, 220)) continue
       const y = WATER + 0.5 + 0.15 * Math.sin(t * 1.4 + i)
-      box(x, y, n, 2.6, 0.9, 7, [0xc34836, 0x18737b, 0xffb426][i % 3], i * 0.5)
-      box(x, y + 0.55, n, 2.9, 0.2, 7.4, 0xfff1d0, i * 0.5)
-      box(x, y + 3.4, n, 0.18, 6, 0.18, 0x20354f)
-      flat([[x, y + 6.2, n], [x, y + 1.6, n], [x + 2.8, y + 1.6, n], [x + 2.8, y + 1.6, n]], 0xfff1d0)
+      const hull = [0xc34836, 0x18737b, 0xffb426][i % 3], a = i * 0.5
+      box(x, y - 0.25, n, 2.2, 0.5, 6.2, tone(hull, 0.72), a) // keel band below waterline
+      box(x, y + 0.15, n, 2.6, 0.7, 7, hull, a)
+      box(x, y + 0.52, n, 2.78, 0.22, 7.25, 0xfff1d0, a) // hull stripe
+      box(x, y + 0.78, n, 2.95, 0.2, 7.45, 0x6b3d2e, a) // gunwale
+      box(x + 3.6 * Math.sin(a), y + 0.35, n + 3.6 * Math.cos(a), 1.5, 0.85, 1.6, tone(hull, 1.08), a + 0.78) // bow taper
+      box(x, y + 0.72, n - 0.8, 2.1, 0.14, 4.6, 0xe8c27a, a) // deck planks
+      box(x - 0.5, y + 1.15, n - 1.8, 0.85, 0.75, 0.85, 0xc98a4b, a + 0.3) // cargo aboard
+      box(x + 0.55, y + 1.05, n - 1.6, 0.65, 0.95, 0.65, 0x9c5146, a)
+      box(x, y + 3.6, n + 0.6, 0.18, 6.2, 0.18, 0x20354f) // mast
+      box(x, y + 1.35, n + 0.6, 0.14, 0.14, 3.4, 0x6b3d2e, a) // boom
+      box(x, y + 1.62, n + 0.6, 0.42, 0.42, 3.1, 0xfff1d0, a) // furled sail roll
+      flat([[x, y + 6.5, n + 0.6], [x, y + 2.0, n + 0.6], [x + 2.6, y + 2.0, n + 0.6], [x + 2.6, y + 2.0, n + 0.6]], 0xfff8df)
+      flat([[x, y + 6.5, n + 0.62], [x, y + 6.5, n + 0.62], [x + 1.5, y + 6.1, n + 0.62], [x, y + 5.9, n + 0.62]], hull) // pennant
+      box(x, y + 6.85, n + 0.6, 0.3, 0.3, 0.3, 0xffd36b) // mast lantern
     }
     for (const [c, seed] of [[home, 0], [bell, 1]]) for (let i = 0; i < 6; i++) {
       const a = t * 0.25 + i * 1.05 + seed, r = 28 + 6 * (i % 3)
@@ -287,9 +420,17 @@ export function createScenery(project, corners, box, quad, lighting) {
   function gable(x, y, n, w, d, color) {
     for (const side of [-1, 1]) {
       flat([[x - w / 2, y, n + side * d / 2], [x + w / 2, y, n + side * d / 2], [x + w / 2, y + 2.4, n], [x - w / 2, y + 2.4, n]], color)
+      // Tile strips stepping up the slope, darker toward the eave.
+      for (let i = 1; i <= 3; i++) {
+        const t = i / 4, yy = y + 2.4 * t, nn = n + side * d / 2 * (1 - t)
+        flat([[x - w / 2, yy, nn], [x + w / 2, yy, nn], [x + w / 2, yy + 0.14, nn - side * 0.17],
+          [x - w / 2, yy + 0.14, nn - side * 0.17]], tone(color, 0.72 + i * 0.08))
+      }
+      box(x, y - 0.08, n + side * (d / 2 + 0.12), w + 0.3, 0.22, 0.3, 0x6b3d2e) // eaves trim
       flat([[x + side * w / 2, y, n - d / 2], [x + side * w / 2, y, n + d / 2], [x + side * w / 2, y + 2.4, n],
         [x + side * w / 2, y + 2.4, n]], 0xfff1d0)
     }
+    box(x, y + 2.48, n, w + 0.25, 0.24, 0.5, tone(color, 1.18)) // ridge cap catching light
   }
 
   function village(s) {
@@ -304,25 +445,63 @@ export function createScenery(project, corners, box, quad, lighting) {
       for (let i = 0; i < homes; i++) {
         const hx = x + (i ? 3.8 : -2.5), hn = n + (i ? -2 : 1.5), h = 3.2 + 3 * hash(k + i)
         const w = i ? 4.4 : 6
-        box(hx, top + h / 2, hn, w, h, 5, [0xfff8df, 0xffd9a0, 0xf2b8a0, 0xcfe3d4][(k + i) % 4])
-        gable(hx, top + h, hn, w + 0.7, 5.8, [0xc34836, 0x18737b, 0xd9772f][(k + i) % 3])
-        for (const face of [-1, 1]) {
-          box(hx, top + 1, hn + face * 2.55, 1.1, 2, 0.15, 0x20354f)
-          for (const d of [-w / 3.2, w / 3.2]) box(hx + d, top + h - 1.2, hn + face * 2.55, 0.9, 1, 0.15, 0x3d6f8f)
+        const wall = [0xfff8df, 0xffd9a0, 0xf2b8a0, 0xcfe3d4][(k + i) % 4]
+        ao(hx, top, hn, w * 0.72)
+        box(hx, top + 0.28, hn, w + 0.35, 0.56, 5.35, 0x8d7b78) // foundation course
+        for (let j = 0; j < 5; j++) box(hx - w / 2 + (j + 0.5) * w / 5, top + 0.28, hn + 2.72,
+          w / 5 - 0.12, 0.42, 0.12, tone(0x9a8d8a, 0.85 + 0.12 * hash(k + j)))
+        box(hx, top + h / 2 + 0.4, hn, w, h - 0.4, 5, wall)
+        // Wall patches and a baked AO band where wall meets foundation.
+        face(hx, top, hn, 0, -w / 2, 0.55, w / 2, 1.05, 2.53, tone(wall, 0.78), 0.55)
+        face(hx, top, hn, 0, w / 6, h * 0.45, w / 2 - 0.3, h * 0.45 + 0.8, 2.53, tone(wall, 0.9), 0.6)
+        face(hx, top, hn, Math.PI, -w / 2 + 0.3, h * 0.3, -w / 8, h * 0.3 + 0.7, 2.53, tone(wall, 1.06), 0.6)
+        gable(hx, top + h + 0.2, hn, w + 0.7, 5.8, [0xc34836, 0x18737b, 0xd9772f][(k + i) % 3])
+        // Chimney with cap and soot band.
+        box(hx + w / 3.4, top + h + 1.5, hn, 0.85, 2.4, 0.85, 0xb0a49c)
+        box(hx + w / 3.4, top + h + 2.45, hn, 0.95, 0.35, 0.95, 0x4a3f3c)
+        box(hx + w / 3.4, top + h + 2.78, hn, 1.15, 0.22, 1.15, 0x8d7b78)
+        for (const side of [-1, 1]) {
+          // Door: frame, panel lines, knob, step.
+          box(hx, top + 1.25, hn + side * 2.54, 1.34, 2.5, 0.14, 0xfff1d0)
+          box(hx, top + 1.18, hn + side * 2.6, 1.05, 2.3, 0.12, 0x20354f)
+          face(hx, top, hn, side > 0 ? 0 : Math.PI, -0.03, 0.25, 0.03, 2.2, 2.68, 0x3d6f8f)
+          box(hx + 0.36, top + 1.15, hn + side * 2.7, 0.13, 0.13, 0.13, 0xc9a24b)
+          box(hx, top + 0.12, hn + side * 2.95, 1.7, 0.24, 0.8, 0x9a8d8a)
+          box(hx, top + 2.62, hn + side * 2.75, 1.9, 0.16, 0.65, [0xc34836, 0x18737b, 0xd9772f][(k + i) % 3]) // lintel awning
+          for (const d of [-w / 3.2, w / 3.2]) {
+            const wy = top + h - 1.1
+            box(hx + d, wy, hn + side * 2.54, 1.14, 1.24, 0.13, 0xfff1d0) // frame
+            box(hx + d, wy, hn + side * 2.6, 0.9, 1, 0.12, hash(k + d) > 0.5 ? 0xffd36b : 0x3d6f8f)
+            face(hx + d, wy - 0.5, hn, side > 0 ? 0 : Math.PI, -0.03, 0, 0.03, 1, 2.68, 0xfff1d0)
+            box(hx + d, wy - 0.72, hn + side * 2.66, 1.3, 0.14, 0.3, 0xfff1d0) // sill
+            for (const sh of [-0.82, 0.82]) box(hx + d + sh, wy, hn + side * 2.56, 0.42, 1.15, 0.09,
+              [0x18737b, 0xc34836, 0x5a9d68][(k + i) % 3]) // shutters
+          }
         }
       }
       if (!near(s, { x, n }, 140)) continue
-      box(x - 6, top + 1.2, n - 5, 0.4, 2.4, 0.4, 0x6b3d2e)
-      box(x - 6, top + 3.1, n - 5, 2.4, 1.8, 2.4, 0x3f8560, k)
+      box(x - 6, top + 0.6, n - 5, 0.55, 1.2, 0.55, tone(0x6b3d2e, 0.85), k)
+      box(x - 6, top + 1.7, n - 5, 0.38, 1.2, 0.38, 0x6b3d2e, k + 0.4)
+      for (let i = 0; i < 3; i++) box(x - 6 + (i - 1) * 0.7, top + 2.9 + i * 0.55, n - 5 + (i % 2) * 0.6,
+        2.5 - i * 0.55, 1.15, 2.5 - i * 0.55, [0x2f6b52, 0x3f8560, 0x5a9d68][i], k + i * 0.6)
+      ao(x - 6, top, n - 5, 1.6)
       box(x + 6, top + 0.5, n + 5, 1, 1, 1, 0xc98a4b, k)
-      box(x + 4.6, top + 0.6, n + 5.2, 0.8, 1.2, 0.8, 0x9c5146)
+      box(x + 6, top + 1.04, n + 5, 1.08, 0.1, 1.08, 0x6b3d2e, k)
+      face(x + 6, top, n + 5, k, -0.5, 0.12, 0.5, 0.24, 0.52, 0x6b3d2e)
+      box(x + 4.6, top + 0.6, n + 5.2, 0.85, 1.2, 0.85, 0x9c5146)
+      for (const h of [0.25, 0.95]) box(x + 4.6, top + h, n + 5.2, 0.93, 0.11, 0.93, 0x20354f)
       // Washing strung between two posts.
       for (const d of [-6.5, -1.5]) box(x + d, top + 1.3, n + 5.5, 0.14, 2.6, 0.14, 0x20354f)
       box(x - 4, top + 2.5, n + 5.5, 5, 0.06, 0.06, 0x20354f)
       for (let i = 0; i < 3; i++) box(x - 5.5 + i * 1.5, top + 1.9, n + 5.5, 1, 1.1, 0.08, [0xfff1d0, 0xe5556f, 0x4089bc][i])
       // A jetty and a boat.
-      box(x + 9, WATER + 0.5, n, 5, 0.25, 1.6, 0x8a5a3a)
-      box(x + 12.5, WATER + 0.5, n + 1.8, 1.8, 0.8, 4.4, [0xc34836, 0x18737b, 0xffb426][k % 3], k)
+      for (let i = 0; i < 5; i++) box(x + 7 + i, WATER + 0.5, n, 0.92, 0.25, 1.6, tone(0x8a5a3a, 0.88 + 0.1 * (i % 2)))
+      for (const d of [7, 11]) box(x + d, WATER - 0.4, n, 0.3, 1.6, 0.3, 0x6b3d2e)
+      const bh = [0xc34836, 0x18737b, 0xffb426][k % 3]
+      box(x + 12.5, WATER + 0.45, n + 1.8, 1.8, 0.8, 4.4, bh, k)
+      box(x + 12.5, WATER + 0.92, n + 1.8, 1.95, 0.16, 4.55, 0xfff1d0, k)
+      box(x + 12.5, WATER + 2.2, n + 1.8, 0.14, 2.8, 0.14, 0x20354f)
+      box(x + 12.5, WATER + 1.25, n + 1.8, 0.5, 0.5, 0.5, 0xc98a4b, k + 0.4)
     }
   }
 
