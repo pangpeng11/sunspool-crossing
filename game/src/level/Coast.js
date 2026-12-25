@@ -1,11 +1,48 @@
 import { HZ, WATER } from '../core/Constants.js'
-import { createScenery } from './Scenery.js'
+import { createScenery, createClouds } from './Scenery.js'
 import { rayPose } from '../gameplay/Rays.js'
 import { tethers } from './Atlas.js'
 import { drawFlock } from './Flock.js'
 import { follow } from '../systems/Camera.js'
 import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH } from './Atlas.js'
 import { drawCourier } from './Rig.js'
+
+// Permanent daylight. Positions and directions are [x, y, z] with north at -z.
+export const LOW_POLY_DAY_LIGHTING = {
+  exposure: 1,
+  key: { color: 0xfff1d6, intensity: 2.2, from: [30, 50, 25] },
+  hemisphere: { sky: 0x8ecae6, ground: 0x6b5b4b, intensity: 1.1 },
+  rim: { color: 0xe0f2fe, intensity: 0.65, from: [-25, 20, -30] },
+  // maxFog below 1 keeps the Bell and Needle readable past `far`.
+  fog: { color: 0xcfe9f7, near: 45, far: 160, maxFog: 0.55 },
+  // Soft blobs stand in for shadow maps.
+  shadow: { color: 0x23285a, alpha: 0.2 }
+}
+
+const rgb = c => [(c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255]
+const linear = c => rgb(c).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+const unit = v => v.map(a => a / Math.hypot(...v))
+
+// The renderer equivalent here is a WebGL context and its program.
+export function applyLowPolyDayLighting(gl, program) {
+  const set = (name, ...v) => gl['uniform' + v.length + 'f'](gl.getUniformLocation(program, name), ...v)
+  const { exposure, key, hemisphere, rim, fog } = LOW_POLY_DAY_LIGHTING
+  const scaled = (c, k) => linear(c).map(v => v * k / Math.PI)
+  set('exposure', exposure)
+  set('sunDir', ...unit(key.from))
+  set('sun', ...scaled(key.color, key.intensity))
+  set('rimDir', ...unit(rim.from))
+  set('rim', ...scaled(rim.color, rim.intensity))
+  set('skyLight', ...scaled(hemisphere.sky, hemisphere.intensity))
+  set('groundLight', ...scaled(hemisphere.ground, hemisphere.intensity))
+  set('fogColor', ...rgb(fog.color))
+  set('fogRange', fog.near, fog.far, fog.maxFog)
+}
+
+const clouds = { drift: 0 }
+export function updateLowPolyClouds(delta) {
+  clouds.drift += Math.min(0.1, delta) * 2.5
+}
 
 // Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
 const faces = [[2,3,7,6], [0,1,5,4], [4,5,7,6], [0,1,3,2], [0,2,6,4], [1,3,7,5]]
@@ -54,27 +91,43 @@ export function createCoast(canvas) {
     gl.attachShader(program, shader)
     gl.deleteShader(shader)
   }
+  // Flat facets: one normal per face, lit per vertex. flatShade skips light and fog for the sky.
   attach(gl.VERTEX_SHADER, `
-    attribute vec3 point;
+    attribute vec3 point, normal;
     attribute vec4 color;
-    varying lowp vec4 tint;
+    uniform vec3 sunDir, sun, rimDir, rim, skyLight, groundLight, fogRange;
+    uniform mediump float flatShade;
+    varying mediump vec4 tint;
     varying mediump float fog;
     void main() {
       gl_Position = vec4(point.xy, point.z - 0.2, point.z);
-      tint = color;
-      fog = clamp((point.z - 90.0) / 650.0, 0.0, 0.68);
+      vec3 albedo = pow(color.rgb, vec3(2.2));
+      vec3 light = sun * max(dot(normal, sunDir), 0.0) + rim * max(dot(normal, rimDir), 0.0)
+        + mix(groundLight, skyLight, normal.y * 0.5 + 0.5);
+      tint = vec4(flatShade > 0.5 ? color.rgb : albedo * light, color.a);
+      fog = flatShade > 0.5 ? 0.0 : min(fogRange.z, smoothstep(fogRange.x, fogRange.y, point.z));
     }`)
+  // ACES filmic fit, then sRGB, then fog toward the background colour.
   attach(gl.FRAGMENT_SHADER, `
     precision mediump float;
-    varying lowp vec4 tint;
+    varying mediump vec4 tint;
     varying mediump float fog;
-    uniform vec2 size;
+    uniform mediump float exposure, flatShade;
+    uniform vec3 fogColor;
+    vec3 aces(vec3 c) {
+      c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c * (exposure / 0.6);
+      c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
+      c = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c;
+      return clamp(c, 0.0, 1.0);
+    }
     void main() {
-      // Haze to the horizon colour, then a light saturation lift and vignette.
-      vec3 c = mix(tint.rgb, vec3(0.93, 0.87, 0.80), fog);
-      c = mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 1.12);
-      vec2 d = gl_FragCoord.xy / size - 0.5;
-      gl_FragColor = vec4(c * (0.99 - 0.26 * dot(d, d)), tint.a);
+      vec3 c = tint.rgb;
+      if (flatShade < 0.5) {
+        c = aces(c);
+        c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+        c = mix(c, fogColor, fog);
+      }
+      gl_FragColor = vec4(c, tint.a);
     }`)
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
@@ -82,44 +135,56 @@ export function createCoast(canvas) {
   gl.enable(gl.DEPTH_TEST)
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-  const size = gl.getUniformLocation(program, 'size')
+  applyLowPolyDayLighting(gl, program)
+  const flatShade = gl.getUniformLocation(program, 'flatShade')
   gl.clearColor(0.78, 0.88, 0.92, 1)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  for (const [name, start, count] of [['point', 0, 3], ['color', 12, 4]]) {
+  for (const [name, start, count] of [['point', 0, 3], ['color', 12, 4], ['normal', 28, 3]]) {
     const index = gl.getAttribLocation(program, name)
     gl.enableVertexAttribArray(index)
-    gl.vertexAttribPointer(index, count, gl.FLOAT, false, 28, start)
+    gl.vertexAttribPointer(index, count, gl.FLOAT, false, 40, start)
   }
 
   // Batch the island instead of uploading each stair and road section separately.
-  const points = count => Array.from({ length: count }, () => new Float32Array(3))
+  const points = count => Array.from({ length: count }, () => new Float32Array(6))
   const corners = points(8)
-  const vertices = new Float32Array(576 * 36 * 7)
+  const vertices = new Float32Array(576 * 36 * 40)
   let project, offset = 0
   function flush() {
     gl.bufferData(gl.ARRAY_BUFFER, vertices.subarray(0, offset), gl.DYNAMIC_DRAW)
-    gl.drawArrays(gl.TRIANGLES, 0, offset / 7)
+    gl.drawArrays(gl.TRIANGLES, 0, offset / 10)
     offset = 0
   }
 
-  function vertex(point, r, g, b, a) {
-    vertices[offset++] = point[0]
-    vertices[offset++] = point[1]
-    vertices[offset++] = point[2]
+  function vertex(p, r, g, b, a, nx, ny, nz) {
+    vertices[offset++] = p[0]
+    vertices[offset++] = p[1]
+    vertices[offset++] = p[2]
     vertices[offset++] = r
     vertices[offset++] = g
     vertices[offset++] = b
     vertices[offset++] = a
+    vertices[offset++] = nx
+    vertices[offset++] = ny
+    vertices[offset++] = nz
   }
 
-  // Warm light on the lit faces, cool sky bounce in the shaded ones.
+  // Corners carry camera space in 0..2 and world space in 3..5.
+  const volume = (a, b, c) => a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
+    a[2] * (b[0] * c[1] - b[1] * c[0])
   function quad(a, b, c, d, color, shade = 1, haze = 0, alpha = 1) {
     if (offset === vertices.length) flush()
-    const dim = 1 - shade
-    const red = (color >> 16) / 255 * (shade * 1.03 - dim * 0.04)
-    const green = (color >> 8 & 255) / 255 * (shade + dim * 0.03)
-    const blue = (color & 255) / 255 * (shade * 0.98 + dim * 0.3)
-    for (const p of [a, b, c, a, c, d]) vertex(p, red, green, blue, alpha)
+    const ux = c[3] - a[3], uy = c[4] - a[4], uz = c[5] - a[5]
+    const vx = d[3] - b[3], vy = d[4] - b[4], vz = d[5] - b[5]
+    let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx
+    // Faces are wound both ways, so turn each normal toward the eye.
+    const facing = volume(a, b, c) || volume(a, c, d)
+    const k = (facing < 0 ? -1 : 1) / (Math.hypot(x, y, z) || 1)
+    const r = (color >> 16) / 255, g = (color >> 8 & 255) / 255, bl = (color & 255) / 255
+    x *= k
+    y *= k
+    z *= k
+    for (let i = 0; i < 6; i++) vertex(i === 0 || i === 3 ? a : i === 1 ? b : i === 5 ? d : c, r, g, bl, alpha, x, y, z)
   }
 
   function box(x, y, north, width, height, depth, color, yaw = 0, grade = 0) {
@@ -484,9 +549,15 @@ export function createCoast(canvas) {
     }
   }
 
-  const scenery = createScenery((o, x, y, z) => project(o, x, y, z), corners, box, quad)
+  const scenery = createScenery((o, x, y, z) => project(o, x, y, z), corners, box, quad, LOW_POLY_DAY_LIGHTING)
+
+  const sky = createClouds((o, x, y, z) => project(o, x, y, z), corners, quad, clouds)
+  let last = performance.now()
 
   return s => {
+    const now = performance.now()
+    updateLowPolyClouds((now - last) / 1000)
+    last = now
     clock = s.clock
     const ratio = Math.min(2, window.devicePixelRatio)
     const w = Math.round(innerWidth * ratio), h = Math.round(innerHeight * ratio)
@@ -494,11 +565,22 @@ export function createCoast(canvas) {
       canvas.width = w
       canvas.height = h
       gl.viewport(0, 0, w, h)
-      gl.uniform2f(size, w, h)
     }
-    project = follow(s, w / h)
+    const camera = follow(s, w / h)
+    project = (out, x, y, z) => {
+      camera(out, x, y, z)
+      out[3] = x
+      out[4] = y
+      out[5] = z
+    }
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    scenery.sky(s, gl, flush)
+    gl.uniform1f(flatShade, 1)
+    gl.depthMask(false)
+    scenery.sky(s)
+    sky(s)
+    flush()
+    gl.depthMask(true)
+    gl.uniform1f(flatShade, 0)
     box(0, WATER - 1, 0, 2400, 2, 2400, 0x18508e)
     scenery.water(s)
     for (const p of ground) {
@@ -553,6 +635,7 @@ export function createCoast(canvas) {
     }
     box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
     box(home.x - 0.87, s.result ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)
+    scenery.village(s)
     scenery.dressing(s)
     scenery.life(s)
     const rig = s.parked ?? s
