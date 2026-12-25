@@ -100,9 +100,10 @@ export function createCoast(canvas) {
     varying mediump vec4 tint;
     varying mediump float fog;
     void main() {
-      // Decals (alpha < 1) get a depth bias toward the eye, the polygon-
-      // offset equivalent here, so coplanar paint never z-fights its base.
-      gl_Position = vec4(point.xy, point.z - 0.2 - (color.a < 0.999 ? 0.0016 * point.z : 0.0), point.z);
+      // Decals (alpha < 1) get a ~6 cm depth bias toward the eye at any
+      // range, the polygon-offset equivalent here. A constant NDC bias
+      // would pull distant water bands metres in front of the island.
+      gl_Position = vec4(point.xy, point.z - 0.2 - (color.a < 0.999 ? 0.012 / max(point.z, 1.0) : 0.0), point.z);
       vec3 albedo = pow(color.rgb, vec3(2.2));
       vec3 light = sun * max(dot(normal, sunDir), 0.0) + rim * max(dot(normal, rimDir), 0.0)
         + mix(groundLight, skyLight, normal.y * 0.5 + 0.5);
@@ -507,6 +508,7 @@ export function createCoast(canvas) {
     for (let i = x0 - 8; i <= x0 + 8; i++) for (let j = n0 - 8; j <= n0 + 8; j++) {
       const wave = Math.sin(78 * i + 31 * j)
       const x = i * 22 + 10 * wave, n = j * 22 + 9 * Math.cos(53 * j - 47 * i)
+      if (elevation(x, n) !== null) continue // never paint sea over the island
       project(corners[0], x, WATER, -n)
       const z = corners[0][2]
       if (z < -8 || z > 160 || Math.abs(corners[0][0]) > z + 14) continue
@@ -525,16 +527,16 @@ export function createCoast(canvas) {
 
   function wovenRoad(p) {
     const half = (p.length - p.pads[0].length) / 2
-    box(p.x, p.y - 0.04, p.n, p.width, 0.2, p.length, 0xffb426, p.yaw)
+    box(p.x, p.y - 0.07, p.n, p.width, 0.2, p.length, 0xffb426, p.yaw)
     for (const sign of [-1, 1]) {
       const edge = sign * (p.width / 2 - 0.28)
-      box(p.x + edge * p.cos, p.y + 0.03, p.n - edge * p.sin, 0.56, 0.14, 2 * half, 0xc75729, p.yaw)
+      box(p.x + edge * p.cos, p.y - 0.03, p.n - edge * p.sin, 0.56, 0.14, 2 * half, 0xc75729, p.yaw)
     }
     function thread(start, end, from, to, radius, color) {
       for (let i = 0; i < 4; i++) {
         const across = (i < 2 ? from : to) + (i === 1 || i === 2 ? radius : -radius)
         const along = i < 2 ? start : end
-        project(corners[i], p.x + across * p.cos + along * p.sin, p.y + 0.14,
+        project(corners[i], p.x + across * p.cos + along * p.sin, p.y + 0.055,
           -p.n + across * p.sin - along * p.cos)
       }
       quad(corners[0], corners[1], corners[2], corners[3], color)
@@ -572,8 +574,8 @@ export function createCoast(canvas) {
     // strip ends at a single height, so crossings read as one continuous
     // road surface instead of overlapping patches fighting for depth.
     for (const j of junctions) {
-      for (const [radius, lift, color] of [[ROAD_WIDTH / 2 + 1.6, 0.1, 0x984d3d],
-        [ROAD_WIDTH / 2 + 0.7, 0.14, 0xffefd2], [ROAD_WIDTH / 2 - 1.6, 0.18, 0xf7e3bc]]) {
+      for (const [radius, lift, color] of [[ROAD_WIDTH / 2 + 1.6, 0.01, 0x984d3d],
+        [ROAD_WIDTH / 2 + 0.7, 0.02, 0xffefd2], [ROAD_WIDTH / 2 - 1.6, 0.03, 0xf7e3bc]]) {
         for (let i = 0; i < 12; i++) {
           const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
           project(corners[0], j.x, j.y + lift, -j.n)
@@ -585,10 +587,10 @@ export function createCoast(canvas) {
       // Painted ring stitching the apron to the strips it joins.
       for (let i = 0; i < 12; i += 2) {
         const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6, r = ROAD_WIDTH / 2 - 0.6
-        project(corners[0], j.x + r * Math.cos(a), j.y + 0.22, -j.n + r * Math.sin(a))
-        project(corners[1], j.x + (r + 0.35) * Math.cos(a), j.y + 0.22, -j.n + (r + 0.35) * Math.sin(a))
-        project(corners[2], j.x + (r + 0.35) * Math.cos(b), j.y + 0.22, -j.n + (r + 0.35) * Math.sin(b))
-        project(corners[3], j.x + r * Math.cos(b), j.y + 0.22, -j.n + r * Math.sin(b))
+        project(corners[0], j.x + r * Math.cos(a), j.y + 0.04, -j.n + r * Math.sin(a))
+        project(corners[1], j.x + (r + 0.35) * Math.cos(a), j.y + 0.04, -j.n + (r + 0.35) * Math.sin(a))
+        project(corners[2], j.x + (r + 0.35) * Math.cos(b), j.y + 0.04, -j.n + (r + 0.35) * Math.sin(b))
+        project(corners[3], j.x + r * Math.cos(b), j.y + 0.04, -j.n + r * Math.sin(b))
         quad(corners[0], corners[1], corners[2], corners[3], 0x18737b, 1, 0, 0.5)
       }
     }
@@ -692,17 +694,17 @@ export function createCoast(canvas) {
         const dx = b.x - a.x, dn = b.n - a.n, len = Math.hypot(dx, dn) || 1
         const px = -dn / len * 0.17, pn = dx / len * 0.17
         const alpha = 0.42 * Math.exp(-age / 900)
-        project(corners[0], a.x - px, a.y + 0.09, -a.n + pn)
-        project(corners[1], a.x + px, a.y + 0.09, -a.n - pn)
-        project(corners[2], b.x + px, b.y + 0.09, -b.n - pn)
-        project(corners[3], b.x - px, b.y + 0.09, -b.n + pn)
+        project(corners[0], a.x - px, a.y + 0.032, -a.n + pn)
+        project(corners[1], a.x + px, a.y + 0.032, -a.n - pn)
+        project(corners[2], b.x + px, b.y + 0.032, -b.n - pn)
+        project(corners[3], b.x - px, b.y + 0.032, -b.n + pn)
         quad(corners[0], corners[1], corners[2], corners[3], 0x4a3428, 1, 0, alpha)
         // Tread dashes across the ribbon.
         if (i % 2 === 0) {
-          project(corners[0], b.x - px, b.y + 0.1, -b.n + pn)
-          project(corners[1], b.x + px, b.y + 0.1, -b.n - pn)
-          project(corners[2], b.x + px - dx / len * 0.22, b.y + 0.1, -b.n - pn + dn / len * 0.22)
-          project(corners[3], b.x - px - dx / len * 0.22, b.y + 0.1, -b.n + pn + dn / len * 0.22)
+          project(corners[0], b.x - px, b.y + 0.042, -b.n + pn)
+          project(corners[1], b.x + px, b.y + 0.042, -b.n - pn)
+          project(corners[2], b.x + px - dx / len * 0.22, b.y + 0.042, -b.n - pn + dn / len * 0.22)
+          project(corners[3], b.x - px - dx / len * 0.22, b.y + 0.042, -b.n + pn + dn / len * 0.22)
           quad(corners[0], corners[1], corners[2], corners[3], 0x2e2018, 1, 0, alpha * 0.9)
         }
       }
@@ -744,13 +746,19 @@ export function createCoast(canvas) {
     box(0, WATER - 1, 0, 2400, 2, 2400, 0x18508e)
     scenery.water(s)
     for (const p of ground) {
-      const height = p.kind === 'stairs' ? p.y - WATER : chalk
+      // Solid island: every walkable strip is a full block from its cap at
+      // gameplay elevation down below the waterline, never a thin slab
+      // floating over a hollow. Sides stay visible as cliff where the
+      // organic skirt does not cover them.
+      const height = p.y - (WATER - 3)
       box(p.x, p.y - height / 2, p.n, p.width, height, p.length,
         p.kind === 'stairs' ? 0xad654b : 0xd99158, p.yaw, p.grade)
-      if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH, 0.04, p.length, 0x984d3d, p.yaw, p.grade)
+      // Road paint sits within 2 cm of gameplay elevation so feet and
+      // tires, which rest 4 cm above it, never sink under the texture.
+      if (p.kind === 'road') box(p.x, p.y - 0.01, p.n, ROAD_WIDTH, 0.04, p.length, 0x984d3d, p.yaw, p.grade)
     }
     for (const p of ground) {
-      if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH - 0.9, 0.08, p.length, 0xffefd2, p.yaw, p.grade)
+      if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH - 0.9, 0.04, p.length, 0xffefd2, p.yaw, p.grade)
     }
     drawShore()
     islandSkirt(s)
@@ -761,13 +769,13 @@ export function createCoast(canvas) {
     drawTracks(s)
     for (const span of spans) {
       for (const p of span.pads) {
-        box(p.x, p.y, p.n, p.width, 0.12, p.length, 0xffb426, p.yaw)
-        box(p.x, p.y + 0.03, p.n, p.width - 0.8, 0.14, p.length - 0.8, 0x29394a, p.yaw)
-        box(p.x, p.y + 0.07, p.n, p.width - 1.4, 0.14, p.length - 1.4, 0x65999b, p.yaw)
+        box(p.x, p.y - 0.05, p.n, p.width, 0.12, p.length, 0xffb426, p.yaw)
+        box(p.x, p.y - 0.05, p.n, p.width - 0.8, 0.14, p.length - 0.8, 0x29394a, p.yaw)
+        box(p.x, p.y - 0.04, p.n, p.width - 1.4, 0.14, p.length - 1.4, 0x65999b, p.yaw)
         for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
           const x = side * 3
-          box(p.x + x * p.cos + i * p.sin, p.y + 0.17, p.n - x * p.sin + i * p.cos,
-            0.26, 0.05, 0.55, 0xffefd2, p.yaw)
+          box(p.x + x * p.cos + i * p.sin, p.y + 0.045, p.n - x * p.sin + i * p.cos,
+            0.26, 0.03, 0.55, 0xffefd2, p.yaw)
         }
       }
     }

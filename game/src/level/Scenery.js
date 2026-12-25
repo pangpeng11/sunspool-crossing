@@ -1,5 +1,5 @@
 import { WATER } from '../core/Constants.js'
-import { ground, spans, home, needle, fans, mill, bell, loft, tethers, ROAD_WIDTH, junctions } from './Atlas.js'
+import { ground, spans, home, needle, fans, mill, bell, loft, tethers, ROAD_WIDTH, junctions, elevation } from './Atlas.js'
 
 // Sun disc, key light, shadows and rays all derive from lighting.key.from,
 // so the visible sun is the actual light source, not a static decoration.
@@ -110,8 +110,8 @@ export function createScenery(project, corners, box, quad, lighting) {
     const { color, alpha } = lighting.shadow
     const reach = Math.min(height, 14) * 0.5
     const cx = x - reach * kx / ky, cn = n + reach * kz / ky
-    disc(cx, y + 0.16, cn, r * 1.25, r * 1.25, color, alpha * 0.6)
-    disc(cx, y + 0.19, cn, r * 0.8, r * 0.8, color, alpha)
+    disc(cx, y + 0.055, cn, r * 1.25, r * 1.25, color, alpha * 0.6)
+    disc(cx, y + 0.07, cn, r * 0.8, r * 0.8, color, alpha)
   }
 
   // Detailing kit (low-poly research: silhouette, secondary forms, one-segment
@@ -215,7 +215,7 @@ export function createScenery(project, corners, box, quad, lighting) {
     // Stitch lines on the road, planks by the harbor.
     for (const p of ground) {
       if (p.kind !== 'road' || !near(s, p, 120 + p.length / 2)) continue
-      const at = (u, v) => [p.x + u * p.cos + v * p.sin, p.y + 0.1 + v * p.grade, p.n - u * p.sin + v * p.cos]
+      const at = (u, v) => [p.x + u * p.cos + v * p.sin, p.y + 0.03 + v * p.grade, p.n - u * p.sin + v * p.cos]
       const strip = (u, w, a, b, color, alpha) => flat([at(u - w, a), at(u + w, a), at(u + w, b), at(u - w, b)], color, alpha)
       for (const side of [-1, 1]) strip(side * (ROAD_WIDTH / 2 - 1.1), 0.07, -p.length / 2 + 7, p.length / 2 - 7, 0x18737b, 0.45)
       for (let v = -p.length / 2 + 8; v < p.length / 2 - 8; v += 2.4) {
@@ -404,6 +404,7 @@ export function createScenery(project, corners, box, quad, lighting) {
     for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
       const gx = Math.floor(s.x / 17) + i, gn = Math.floor(s.n / 17) + j, k = gx * 57 + gn
       const x = gx * 17 + 12 * hash(k) + 2.5 * Math.sin(t * 0.6 + k), n = gn * 17 + 12 * hash(k + 0.7)
+      if (elevation(x, n) !== null) continue // sea bands never cross the island
       const w = 3 + 6 * hash(k + 2), y = WATER + 0.04 + 0.05 * hash(k + 4)
       flat([[x - w, y, n], [x, y, n + 0.7], [x + w, y, n], [x, y, n - 0.1]], k % 2 ? 0x4aa6d6 : 0x0f3d74, 0.55)
       const glint = Math.sin(t * 2.3 + k * 7)
