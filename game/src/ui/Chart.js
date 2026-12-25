@@ -26,7 +26,7 @@ function crossing(span, i) {
     <g id="proposal${i}" fill="${gold}">
       <path d="M-11 -51L0 -34L11 -51Z M-11 51L0 34L11 51Z"/>
       <text class="detail" transform="rotate(${span.cos < 0 ? 180 : 0})" y="-19"
-        text-anchor="middle" font-size="18">${span.name}</text>
+        text-anchor="middle" font-size="24">${span.name} −${span.saves} m</text>
     </g>
     ${[-half, half].map(y => `<circle cy="${y}" r="10" fill="${ink}" stroke="${gold}" stroke-width="5"/>`).join('')}
   </g>`

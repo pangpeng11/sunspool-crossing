@@ -14,7 +14,7 @@ export const loft = point(mill.x, mill.n + 35, mill.y)
 export const sites = { Bell: bell, Needle: needle, Fans: fans, 'Hem Harbor': home, 'Dye Works': mill }
 const walks = tethers.map(post => [sites[post.name], post])
 walks.push([mill, loft])
-export const trails = [[home, mill], [loft, needle], ...walks]
+export const trails = [[home, mill], [loft, needle], [bell, mill], [mill, fans], ...walks]
 export const cuts = [
   [point(-120, -240, 5), point(-340, -340, 9), point(-240, -120, 5)],
   [point(-240, 120, 13), point(-420, 420, 22), point(-120, 240, 13)],
@@ -38,7 +38,8 @@ export const spans = cuts.map(([a, , b], i) => {
   const dx = b.x - a.x, dn = b.n - a.n, yaw = Math.atan2(dx, dn)
   const center = point(a.x + dx / 2, a.n + dn / 2, a.y)
   const pads = [a, b].map(lip => strip(lip, 8, 8, 'pad', yaw))
-  return { ...strip(center, 8, Math.hypot(dx, dn), 'span', yaw), name, pads }
+  const bypass = Math.hypot(cuts[i][1].x-a.x,cuts[i][1].n-a.n)+Math.hypot(b.x-cuts[i][1].x,b.n-cuts[i][1].n)
+  return { ...strip(center, 8, Math.hypot(dx, dn), 'span', yaw), name, pads, saves: Math.round(bypass-Math.hypot(dx,dn)) }
 })
 
 function slab(...args) {
@@ -67,8 +68,11 @@ function road(a, b) {
 }
 
 for (let i = 1; i < coast.length; i++) road(coast[i - 1], coast[i])
-road(bell, mill)
-road(mill, fans)
+// Interior spokes are footpaths only, so a woven bridge is the trike shortcut.
+for (const [a,b] of [[bell,mill],[mill,fans]]) {
+  const dx=b.x-a.x,dn=b.n-a.n,yaw=Math.atan2(dx,dn),len=Math.hypot(dx,dn)
+  slab(point((a.x+b.x)/2,(a.n+b.n)/2,(a.y+b.y)/2),7,len,'stairs',yaw,(b.y-a.y)/len)
+}
 
 // Use the same arc for the driveable strips and the navigation centerline.
 const turns = new Map()
@@ -95,9 +99,9 @@ for (const p of bends) {
 
 const ring = coast.flatMap(p => turns.get(p) ?? p)
 export const roads = ring.slice(1).map((p, i) => [ring[i], p])
-roads.push([bell, mill], [mill, fans])
+
 // Centerline chains for painted markings: one continuous polyline per
-export const roadLines = [ring, [bell, mill], [mill, fans]]
+export const roadLines = [ring]
 
 // Stop at the edges of the flat shelves so the viaduct stays clear.
 for (const [a, b] of [[home, mill], [mill, needle]]) {

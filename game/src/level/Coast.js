@@ -6,39 +6,8 @@ import { drawFlock } from './Flock.js'
 import { follow } from '../systems/Camera.js'
 import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH, junctions, elevation, roadLines } from './Atlas.js'
 import { drawCourier } from './Rig.js'
-
-export const LOW_POLY_DAY_LIGHTING = {
-  exposure: 1,
-  key: { color: 0xfff1d6, intensity: 2.2, from: [36, 16, 30] }, // SE, ~19 deg up
-  hemisphere: { sky: 0x8ecae6, ground: 0x6b5b4b, intensity: 1.1 },
-  rim: { color: 0xe0f2fe, intensity: 0.65, from: [-25, 20, -30] },
-  fog: { color: 0xcfe9f7, near: 45, far: 160, maxFog: 0.55 },
-  shadow: { color: 0x23285a, alpha: 0.2, mapSize: 1024, radius: 85, strength: 0.85 }
-}
-
-const rgb = c => [(c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255]
-const linear = c => rgb(c).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-const unit = v => v.map(a => a / Math.hypot(...v))
-
-export function applyLowPolyDayLighting(gl, program) {
-  const set = (name, ...v) => gl['uniform' + v.length + 'f'](gl.getUniformLocation(program, name), ...v)
-  const { exposure, key, hemisphere, rim, fog } = LOW_POLY_DAY_LIGHTING
-  const scaled = (c, k) => linear(c).map(v => v * k / Math.PI)
-  set('exposure', exposure)
-  set('sunDir', ...unit(key.from))
-  set('sun', ...scaled(key.color, key.intensity))
-  set('rimDir', ...unit(rim.from))
-  set('rim', ...scaled(rim.color, rim.intensity))
-  set('skyLight', ...scaled(hemisphere.sky, hemisphere.intensity))
-  set('groundLight', ...scaled(hemisphere.ground, hemisphere.intensity))
-  set('fogColor', ...rgb(fog.color))
-  set('fogRange', fog.near, fog.far, fog.maxFog)
-}
-
-const clouds = { drift: 0 }
-export function updateLowPolyClouds(delta) {
-  clouds.drift += Math.min(0.1, delta) * 2.5
-}
+import { LOW_POLY_DAY_LIGHTING, applyLowPolyDayLighting, updateLowPolyClouds, unit, clouds } from './Lighting.js'
+export { LOW_POLY_DAY_LIGHTING, applyLowPolyDayLighting, updateLowPolyClouds }
 
 const faces = [[2,3,7,6], [0,1,5,4], [4,5,7,6], [0,1,3,2], [0,2,6,4], [1,3,7,5]]
 const light = [1, 0.5, 0.8, 0.67, 0.9, 0.72]
@@ -143,14 +112,13 @@ export function createCoast(canvas) {
           coord.z < 0.0 || coord.z > 1.0) return 0.0;
       float bias = 0.00035 + 0.0016 * (1.0 - ndl);
       float lit = 0.0;
-      for (int i = 0; i < 4; i++) {
-        vec2 off = vec2(i == 1 || i == 3 ? 0.75 : -0.75,
-          i >= 2 ? 0.75 : -0.75) * shadowParams.x;
+      for (int i = 0; i < 9; i++) {
+        vec2 off = vec2(float(i - (i / 3) * 3) - 1.0, float(i / 3) - 1.0) * shadowParams.x * 1.4;
         float depth = unpackDepth(texture2D(shadowMap, coord.xy + off));
         lit += coord.z - bias <= depth ? 1.0 : 0.0;
       }
       float edge = smoothstep(0.5, 0.42, max(abs(coord.x - 0.5), abs(coord.y - 0.5)));
-      return (1.0 - lit / 4.0) * shadowParams.y * edge;
+      return (1.0 - lit / 9.0) * shadowParams.y * edge;
     }
     float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     vec3 waterShade() {

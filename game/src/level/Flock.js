@@ -47,15 +47,26 @@ export function drawFlock(s, project, corners, box, quad) {
         last = next
       }
     }
-    const sin = Math.sin(yaw), cos = Math.cos(yaw)
-    // Over the raised flag they rear up, or a level camera sees only their edges.
-    for (const shape of silhouettes[i]) {
-      for (const side of [-1, 1]) {
-        shape.forEach(([u, f], k) => project(corners[k], x + side * u * cos + f * sin,
-          y + u * (0.18 + flap) + f * 0.9 * rear, -(n - side * u * sin + f * cos)))
-        quad(corners[0], corners[1], corners[2], corners[3], colors[i])
+    const sin = Math.sin(yaw), cos = Math.cos(yaw), S = 2.6
+    const wing = (scale, dy, color) => {
+      for (const shape of silhouettes[i]) for (const side of [-1, 1]) {
+        shape.forEach(([u, f], k) => project(corners[k],
+          x + (side * u * cos + f * sin) * S * scale,
+          y + dy + (u * (0.18 + flap) + f * 0.9 * rear) * S,
+          -(n + (-side * u * sin + f * cos) * S * scale)))
+        quad(corners[0], corners[1], corners[2], corners[3], color)
       }
     }
-    box(x, y, n, 0.6, 0.45, 1.4, 0x4c7698, yaw)
+    wing(1.07, -0.1, lines[i]) // contrasting rim
+    wing(1, 0, colors[i])
+    wing(0.8, -0.22, 0xfff3d6) // pale belly
+    for (const side of [-1, 1]) // eye spots on the wings
+      box(x + side * 3.4 * cos, y + 0.35, n - side * 3.4 * sin, 0.85, 0.3, 0.85, 0xffd36b, yaw)
+    let tail = [x - 2 * sin, y, n - 2 * cos]
+    for (let j = 1; j <= 5; j++) { // long whip tail
+      const next = [x - (2 + j * 1.7) * sin + Math.sin(flap * 3 + j) * 0.3, y - j * 0.22, n - (2 + j * 1.7) * cos]
+      strand(tail, next, colors[i]); tail = next
+    }
+    box(x, y, n, 1.1, 0.7, 3.2, 0x4c7698, yaw)
   })
 }

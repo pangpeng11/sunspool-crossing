@@ -38,20 +38,20 @@ export function rayPose(s, post) {
   const slot = s.freed.indexOf(post.name)
   const beat = s.clock / (18 + 5 * i) + 2 * i
   const flap = 0.22 * Math.sin(beat)
+  const orbit = s.clock / (5 * HZ) + i * 2.1
   const perch = {
-    x: post.x + 0.6 * Math.sin(beat / 3), n: post.n + 0.6 * Math.cos(beat / 4),
-    y: post.y + 4.8 + 0.35 * Math.sin(beat / 2)
+    x: post.x + 7 * Math.sin(orbit), n: post.n + 7 * Math.cos(orbit),
+    y: post.y + 8 + 0.6 * Math.sin(beat / 2)
   }
-  if (slot < 0) return { ...perch, yaw: 0, flap, tethered: true, slack: 0.5 - 0.4 * Math.sin(beat / 2) }
+  if (slot < 0) return { ...perch, yaw: orbit + Math.PI / 2, flap, tethered: true, slack: 0.5 - 0.4 * Math.sin(beat / 2) }
   // Gather beyond the flag along the courier's approach, closing in as it rises.
   const raised = s.result ? ease(clamp((s.clock - s.raisedAt) / (2 * HZ))) : 0
   const yaw = turn(0, s.signalHeading, raised)
-  const side = (slot - 1) * (12 - 7 * raised)
-  const ahead = 16 - 10.5 * raised
+  const circle = s.clock / (7 * HZ) + slot * 2.1, radius = 24 + slot * 7
   const goal = {
-    x: home.x + ahead * Math.sin(yaw) + side * Math.cos(yaw),
-    n: home.n + ahead * Math.cos(yaw) - side * Math.sin(yaw),
-    y: home.y + (slot === 1 ? 4.8 : 4.3) + 0.3 * Math.sin(beat / 2)
+    x: home.x + radius * Math.sin(circle),
+    n: home.n + 12 + radius * Math.cos(circle),
+    y: home.y + 15 + slot * 2.5 + 0.5 * Math.sin(beat / 2)
   }
   const age = s.clock - s.released[post.name]
   const t = clamp(age / FLIGHT_TICKS), e = ease(t)
@@ -60,7 +60,7 @@ export function rayPose(s, post) {
     x: perch.x + (goal.x - perch.x) * e,
     n: perch.n + (goal.n - perch.n) * e,
     y: perch.y + (goal.y - perch.y) * e + 28 * Math.sin(Math.PI * t),
-    yaw: turn(course, yaw, ease(clamp(5 * t - 4))),
+    yaw: turn(course, circle + Math.PI / 2, ease(clamp(5 * t - 4))),
     flap, tethered: false, slack: ease(clamp(age / HZ)), rear: raised
   }
 }

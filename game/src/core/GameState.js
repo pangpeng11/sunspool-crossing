@@ -2,7 +2,7 @@ import { CAMERA } from './Constants.js'
 import { home, cuts } from '../level/Atlas.js'
 
 export function newRun() {
-  const start = { ...home, x: home.x + 2 }
+  const start = { ...home, x: home.x - 4 }
   const rig = { ...start, n: start.n + 2.5 }
   const fork = cuts[0][0]
   const heading = Math.atan2(fork.x - rig.x, fork.n - rig.n)
