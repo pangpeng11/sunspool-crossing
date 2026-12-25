@@ -29,7 +29,7 @@ export function drawFlock(s, project, corners, box, quad) {
   tethers.forEach((post, i) => {
     box(post.x, post.y + 0.65, post.n, 0.36, 1.3, 0.36, 0x29394a)
     box(post.x, post.y + 1.36, post.n, 0.55, 0.14, 0.55, lines[i])
-    const { x, y, n, yaw, tethered, flap, slack } = rayPose(s, post)
+    const { x, y, n, yaw, tethered, flap, slack, rear = 0 } = rayPose(s, post)
     const anchor = [post.x, post.y + 1.4, post.n]
     // A held line sags and tightens with the ray. A cut one drops to the deck.
     const end = tethered ? [x, y - 0.2, n]
@@ -48,10 +48,11 @@ export function drawFlock(s, project, corners, box, quad) {
       }
     }
     const sin = Math.sin(yaw), cos = Math.cos(yaw)
+    // Over the raised flag they rear up, or a level camera sees only their edges.
     for (const shape of silhouettes[i]) {
       for (const side of [-1, 1]) {
         shape.forEach(([u, f], k) => project(corners[k], x + side * u * cos + f * sin,
-          y + u * (0.18 + flap), -(n - side * u * sin + f * cos)))
+          y + u * (0.18 + flap) + f * 0.9 * rear, -(n - side * u * sin + f * cos)))
         quad(corners[0], corners[1], corners[2], corners[3], colors[i])
       }
     }

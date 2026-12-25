@@ -61,6 +61,6 @@ export function rayPose(s, post) {
     n: perch.n + (goal.n - perch.n) * e,
     y: perch.y + (goal.y - perch.y) * e + 28 * Math.sin(Math.PI * t),
     yaw: turn(course, yaw, ease(clamp(5 * t - 4))),
-    flap, tethered: false, slack: ease(clamp(age / HZ))
+    flap, tethered: false, slack: ease(clamp(age / HZ)), rear: raised
   }
 }
