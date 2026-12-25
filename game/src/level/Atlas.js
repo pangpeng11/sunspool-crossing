@@ -97,6 +97,10 @@ for (const p of bends) {
 const ring = coast.flatMap(p => turns.get(p) ?? p)
 export const roads = ring.slice(1).map((p, i) => [ring[i], p])
 roads.push([bell, mill], [mill, fans])
+// Centerline chains for painted markings: one continuous polyline per
+// route, so edge lines follow the bend instead of every overlapping
+// road strip painting its own straight lines across the turn.
+export const roadLines = [ring, [bell, mill], [mill, fans]]
 
 // Stop at the edges of the flat shelves so the viaduct stays clear.
 for (const [a, b] of [[home, mill], [mill, needle]]) {

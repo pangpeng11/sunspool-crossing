@@ -1,5 +1,5 @@
 import { WATER } from '../core/Constants.js'
-import { ground, spans, home, needle, fans, mill, bell, loft, tethers, ROAD_WIDTH, junctions, elevation } from './Atlas.js'
+import { ground, spans, home, needle, fans, mill, bell, loft, tethers, ROAD_WIDTH, junctions, elevation, roadLines } from './Atlas.js'
 
 // Sun disc, key light and shadows all derive from lighting.key.from,
 // so the visible sun is the actual light source, not a static decoration.
@@ -223,22 +223,83 @@ export function createScenery(project, corners, box, quad, lighting) {
         face(x, y, n, k, -0.3, 0.1, 0.3, 0.14, 0.29, 0x5a9d68, 0.7)
       }
     }
-    // Stitch lines on the road, planks by the harbor.
-    for (const p of ground) {
-      if (p.kind !== 'road' || !near(s, p, 120 + p.length / 2)) continue
-      const at = (u, v) => [p.x + u * p.cos + v * p.sin, p.y + 0.03 + v * p.grade, p.n - u * p.sin + v * p.cos]
-      const strip = (u, w, a, b, color, alpha) => flat([at(u - w, a), at(u + w, a), at(u + w, b), at(u - w, b)], color, alpha)
-      for (const side of [-1, 1]) strip(side * (ROAD_WIDTH / 2 - 1.1), 0.06, -p.length / 2 + 7, p.length / 2 - 7, 0x2a8a94)
-      for (let v = -p.length / 2 + 8; v < p.length / 2 - 8; v += 4.8) {
-        const [x, , n] = at(0, v)
-        // Decals stop before crossings; the junction apron owns that ground.
-        if (junctions.some(j => Math.hypot(x - j.x, n - j.n) < ROAD_WIDTH / 2 + 3)) continue
-        if (Math.hypot(x - s.x, n - s.n) > 55) continue
-        // One opaque stitch dash on the centre line, like thread sewn
-        // along the route. The old translucent patch strips overlapped
-        // tracks and aprons and aliased into horizontal streaks.
-        if (Math.hypot(x - home.x, n - home.n) < 90) strip(0, ROAD_WIDTH / 2 - 1.3, v, v + 0.14, 0xa85a44)
-        else strip(0, 0.16, v, v + 1.3, 0x18737b)
+    // Painted markings follow the road centerline as one continuous
+    // polyline per route. The old per-strip lines crisscrossed at bends,
+    // where the flat, graded and arc strips overlap and each painted its
+    // own straight edge lines and dashes at a different angle.
+    const lift = (x, n, fallback) => (elevation(x, n) ?? fallback) + 0.04
+    for (const line of roadLines) {
+      // Sample the chain every few metres; at each vertex the tangent is
+      // the average of both segments, so the offset edge lines miter
+      // around the turn instead of crossing or leaving gaps.
+      const samples = []
+      for (let i = 0; i < line.length - 1; i++) {
+        const a = line[i], b = line[i + 1]
+        const dx = b.x - a.x, dn = b.n - a.n, len = Math.hypot(dx, dn)
+        const tx = dx / len, tn = dn / len
+        const steps = Math.max(1, Math.ceil(len / 3))
+        for (let j = 0; j < steps; j++) {
+          const t = j / steps
+          samples.push({ x: a.x + dx * t, n: a.n + dn * t, y: a.y + (b.y - a.y) * t,
+            tx, tn, vertex: j === 0 && i > 0 ? line[i] : null })
+        }
+        if (i === line.length - 2) samples.push({ x: b.x, n: b.n, y: b.y, tx, tn, vertex: null })
+      }
+      for (let i = 0; i < samples.length; i++) {
+        const p = samples[i]
+        if (!p.vertex) continue
+        const prev = samples[i - 1]
+        let tx = prev.tx + p.tx, tn = prev.tn + p.tn
+        const m = Math.hypot(tx, tn) || 1
+        tx /= m; tn /= m
+        // Miter scale keeps the offset distance true through the bend.
+        p.miter = Math.min(1.6, 1 / Math.max(0.6, tx * p.tx + tn * p.tn))
+        p.tx = tx; p.tn = tn
+      }
+      const edgeAt = (p, side, half) => {
+        const off = side * (ROAD_WIDTH / 2 - 1.1) * (p.miter ?? 1)
+        const nx = p.tn, nn = -p.tx
+        const cx = p.x + nx * off, cn = p.n + nn * off
+        return [[cx - nx * half, lift(cx - nx * half, cn - nn * half, p.y), cn - nn * half],
+          [cx + nx * half, lift(cx + nx * half, cn + nn * half, p.y), cn + nn * half]]
+      }
+      for (let i = 0; i < samples.length - 1; i++) {
+        const a = samples[i], b = samples[i + 1]
+        if (Math.hypot((a.x + b.x) / 2 - s.x, (a.n + b.n) / 2 - s.n) > 130) continue
+        // Edge lines stop at the apron edge; inside it the painted ring
+        // carries the line, so routes never crisscross through a junction.
+        if (junctions.some(j => Math.hypot((a.x + b.x) / 2 - j.x, (a.n + b.n) / 2 - j.n) < 8)) continue
+        for (const side of [-1, 1]) {
+          const [a0, a1] = edgeAt(a, side, 0.07), [b0, b1] = edgeAt(b, side, 0.07)
+          flat([a0, a1, b1, b0], 0x2a8a94)
+        }
+      }
+      // Centre stitch dashes laid by arc length along the same chain, so
+      // they turn with the road; harbor planks run across it. Both stop
+      // before crossings, where the junction apron owns the ground.
+      let arc = 0
+      for (let i = 0; i < samples.length - 1; i++) {
+        const a = samples[i], b = samples[i + 1]
+        const seg = Math.hypot(b.x - a.x, b.n - a.n)
+        for (let d = Math.ceil(arc / 4.8) * 4.8 - arc; d < seg; d += 4.8) {
+          const t = d / seg
+          const x = a.x + (b.x - a.x) * t, n = a.n + (b.n - a.n) * t, y = a.y + (b.y - a.y) * t
+          if (junctions.some(j => Math.hypot(x - j.x, n - j.n) < ROAD_WIDTH / 2 + 3)) continue
+          if (Math.hypot(x - s.x, n - s.n) > 70) continue
+          const tx = a.tx + (b.tx - a.tx) * t, tn = a.tn + (b.tn - a.tn) * t
+          const m = Math.hypot(tx, tn) || 1, ux = tx / m, un = tn / m, nx = un, nn = -ux
+          const quadAt = (along, across) => {
+            const qx = x + ux * along + nx * across, qn = n + un * along + nn * across
+            return [qx, lift(qx, qn, y), qn]
+          }
+          if (Math.hypot(x - home.x, n - home.n) < 90) {
+            const w = ROAD_WIDTH / 2 - 1.3
+            flat([quadAt(0, -w), quadAt(0, w), quadAt(0.14, w), quadAt(0.14, -w)], 0xa85a44)
+          } else {
+            flat([quadAt(0, -0.16), quadAt(0, 0.16), quadAt(1.3, 0.16), quadAt(1.3, -0.16)], 0x18737b)
+          }
+        }
+        arc += seg
       }
     }
   }

@@ -4,7 +4,7 @@ import { rayPose } from '../gameplay/Rays.js'
 import { tethers } from './Atlas.js'
 import { drawFlock } from './Flock.js'
 import { follow } from '../systems/Camera.js'
-import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH, junctions, elevation } from './Atlas.js'
+import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH, junctions, elevation, roadLines } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Permanent daylight. Positions and directions are [x, y, z] with north at -z.
@@ -737,11 +737,14 @@ export function createCoast(canvas) {
     // Connected junctions: one apron per meeting point, drawn over the
     // strip ends at a single height, so crossings read as one continuous
     // road surface instead of overlapping patches fighting for depth.
-    for (const j of junctions) {
+    // Bend apexes are not junctions: the centerline arcs past them, so an
+    // apron and ring there sat beside the road as stray discs and chords.
+    const onLine = j => roadLines.some(line => line.some(p => Math.hypot(p.x - j.x, p.n - j.n) < 1))
+    for (const j of junctions.filter(onLine)) {
       for (const [radius, lift, color] of [[ROAD_WIDTH / 2 + 1.6, 0.01, 0x984d3d],
         [ROAD_WIDTH / 2 + 0.7, 0.02, 0xffefd2], [ROAD_WIDTH / 2 - 1.6, 0.03, 0xf7e3bc]]) {
-        for (let i = 0; i < 12; i++) {
-          const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
+        for (let i = 0; i < 36; i++) {
+          const a = i * Math.PI / 18, b = (i + 1) * Math.PI / 18
           project(corners[0], j.x, j.y + lift, -j.n)
           project(corners[1], j.x + radius * Math.cos(a), j.y + lift, -j.n + radius * Math.sin(a))
           project(corners[2], j.x + radius * Math.cos(b), j.y + lift, -j.n + radius * Math.sin(b))
@@ -749,11 +752,11 @@ export function createCoast(canvas) {
         }
       }
       // Painted ring stitching the apron to the strips it joins.
-      for (let i = 0; i < 12; i++) {
-        const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6, r = ROAD_WIDTH / 2 - 0.6
+      for (let i = 0; i < 36; i++) {
+        const a = i * Math.PI / 18, b = (i + 1) * Math.PI / 18, r = ROAD_WIDTH / 2 - 0.6
         project(corners[0], j.x + r * Math.cos(a), j.y + 0.04, -j.n + r * Math.sin(a))
-        project(corners[1], j.x + (r + 0.35) * Math.cos(a), j.y + 0.04, -j.n + (r + 0.35) * Math.sin(a))
-        project(corners[2], j.x + (r + 0.35) * Math.cos(b), j.y + 0.04, -j.n + (r + 0.35) * Math.sin(b))
+        project(corners[1], j.x + (r + 0.28) * Math.cos(a), j.y + 0.04, -j.n + (r + 0.28) * Math.sin(a))
+        project(corners[2], j.x + (r + 0.28) * Math.cos(b), j.y + 0.04, -j.n + (r + 0.28) * Math.sin(b))
         project(corners[3], j.x + r * Math.cos(b), j.y + 0.04, -j.n + r * Math.sin(b))
         quad(corners[0], corners[1], corners[2], corners[3], 0x18737b)
       }
