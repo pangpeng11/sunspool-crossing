@@ -26,7 +26,6 @@ const bends = [downhill, ...cuts.map(cut => cut[1])]
 const setback = 30
 export const ROAD_WIDTH = 12
 // Every place road strips meet: one apron is drawn here so the surface reads
-// as a single connected junction instead of overlapping strip ends.
 export const junctions = [...new Map([...coast, mill].map(p => [p.x + ',' + p.n, p])).values()]
 export const ground = []
 
@@ -98,8 +97,6 @@ const ring = coast.flatMap(p => turns.get(p) ?? p)
 export const roads = ring.slice(1).map((p, i) => [ring[i], p])
 roads.push([bell, mill], [mill, fans])
 // Centerline chains for painted markings: one continuous polyline per
-// route, so edge lines follow the bend instead of every overlapping
-// road strip painting its own straight lines across the turn.
 export const roadLines = [ring, [bell, mill], [mill, fans]]
 
 // Stop at the edges of the flat shelves so the viaduct stays clear.

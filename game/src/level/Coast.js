@@ -7,16 +7,12 @@ import { follow } from '../systems/Camera.js'
 import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH, junctions, elevation, roadLines } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
-// Permanent daylight. Positions and directions are [x, y, z] with north at -z.
 export const LOW_POLY_DAY_LIGHTING = {
   exposure: 1,
   key: { color: 0xfff1d6, intensity: 2.2, from: [36, 16, 30] }, // SE, ~19 deg up
   hemisphere: { sky: 0x8ecae6, ground: 0x6b5b4b, intensity: 1.1 },
   rim: { color: 0xe0f2fe, intensity: 0.65, from: [-25, 20, -30] },
-  // maxFog below 1 keeps the Bell and Needle readable past `far`.
   fog: { color: 0xcfe9f7, near: 45, far: 160, maxFog: 0.55 },
-  // Real directional shadow map from key.from; color/alpha only feed the
-  // projected-blob fallback if the framebuffer is unavailable.
   shadow: { color: 0x23285a, alpha: 0.2, mapSize: 1024, radius: 85, strength: 0.85 }
 }
 
@@ -24,7 +20,6 @@ const rgb = c => [(c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255]
 const linear = c => rgb(c).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
 const unit = v => v.map(a => a / Math.hypot(...v))
 
-// The renderer equivalent here is a WebGL context and its program.
 export function applyLowPolyDayLighting(gl, program) {
   const set = (name, ...v) => gl['uniform' + v.length + 'f'](gl.getUniformLocation(program, name), ...v)
   const { exposure, key, hemisphere, rim, fog } = LOW_POLY_DAY_LIGHTING
@@ -45,14 +40,12 @@ export function updateLowPolyClouds(delta) {
   clouds.drift += Math.min(0.1, delta) * 2.5
 }
 
-// Each corner index picks the positive half of X, Y and Z with bits 1, 2 and 4.
 const faces = [[2,3,7,6], [0,1,5,4], [4,5,7,6], [0,1,3,2], [0,2,6,4], [1,3,7,5]]
 const light = [1, 0.5, 0.8, 0.67, 0.9, 0.72]
 const chalk = 0.55
 const bands = [0xffdcaa, 0xc45a42, 0x633a49, 0xedfff0, 0x5ae1cc, 0x159eb5]
 const lime = 0xfff8df, ink = 0x20354f, tile = 0xc34836, teal = 0x18737b
 
-// Cut the rock and the breakers from the same outline as the walkable cap.
 function shoreline() {
   const edges = []
   for (const p of ground) {
@@ -93,7 +86,6 @@ export function createCoast(canvas) {
       gl.attachShader(program, shader)
       gl.deleteShader(shader)
     }
-    // Fixed locations so both programs share one interleaved buffer layout.
     for (const [index, name] of [[0, 'point'], [1, 'color'], [2, 'normal'], [3, 'world']]) {
       gl.bindAttribLocation(program, index, name)
     }
@@ -101,10 +93,6 @@ export function createCoast(canvas) {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
     return program
   }
-  // Flat facets: one normal per face, lit per vertex. flatShade skips light
-  // and fog for the sky. Sun light is split into its own varying so the
-  // fragment shader can remove exactly that term where the shadow map says
-  // the sun is blocked; hemisphere and rim stay as ambient fill.
   const program = buildProgram(`
     attribute vec3 point, normal, world;
     attribute vec4 color;
@@ -115,9 +103,6 @@ export function createCoast(canvas) {
     varying mediump vec3 worldPos;
     varying mediump float fog, ndl;
     void main() {
-      // Decals (alpha < 1) get a ~6 cm depth bias toward the eye at any
-      // range, the polygon-offset equivalent here. A constant NDC bias
-      // would pull distant water bands metres in front of the island.
       gl_Position = vec4(point.xy, point.z - 0.2 - (color.a < 0.999 ? 0.012 / max(point.z, 1.0) : 0.0), point.z);
       vec3 albedo = pow(color.rgb, vec3(2.2));
       ndl = max(dot(normal, sunDir), 0.0);
@@ -125,8 +110,6 @@ export function createCoast(canvas) {
         + mix(groundLight, skyLight, normal.y * 0.5 + 0.5);
       tint = vec4(flatShade > 0.5 ? color.rgb : albedo * fill, color.a);
       sunTint = flatShade > 0.5 ? vec3(0.0) : albedo * sun * ndl;
-      // Normal offset: sample the shadow map slightly off the surface so
-      // receivers do not acne against their own cast depth.
       worldPos = world + normal * 0.14;
       fog = flatShade > 0.5 ? 0.0 : min(fogRange.z, smoothstep(fogRange.x, fogRange.y, point.z));
     }`, `
@@ -158,8 +141,6 @@ export function createCoast(canvas) {
       if (shadowParams.z < 0.5) return 0.0;
       if (coord.x < 0.0 || coord.x > 1.0 || coord.y < 0.0 || coord.y > 1.0 ||
           coord.z < 0.0 || coord.z > 1.0) return 0.0;
-      // Slope-scaled bias: grazing faces need more, facing faces stay tight
-      // so small props do not peter-pan away from their contact point.
       float bias = 0.00035 + 0.0016 * (1.0 - ndl);
       float lit = 0.0;
       for (int i = 0; i < 4; i++) {
@@ -173,9 +154,6 @@ export function createCoast(canvas) {
     }
     float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     vec3 waterShade() {
-      // Stylized-realistic sea in the fragment shader, replacing the old
-      // flat saturated blue bands: depth gradient, animated wave normals,
-      // sky reflection by fresnel, sun specular and moving sparkle.
       vec2 p = worldPos.xz;
       float t = time;
       vec2 grad = vec2(
@@ -188,7 +166,6 @@ export function createCoast(canvas) {
       vec3 shallow = vec3(0.008, 0.30, 0.36);
       vec3 deep = vec3(0.002, 0.055, 0.20);
       vec3 c = mix(shallow, deep, depthMix);
-      // Broad tonal variation so large areas never read as one flat fill.
       c *= 0.92 + 0.16 * sin(p.x * 0.045 + sin(p.y * 0.06) * 2.0 + t * 0.15);
       float fresnel = pow(1.0 - max(dot(view, n), 0.0), 3.0);
       c = mix(c, vec3(0.22, 0.42, 0.62), 0.08 + 0.42 * fresnel); // sky reflection tint
@@ -214,9 +191,6 @@ export function createCoast(canvas) {
       }
       gl_FragColor = vec4(c, tint.a > 1.5 ? 1.0 : tint.a);
     }`)
-  // Depth pass: point already holds light-space NDC xy and 0..1 depth,
-  // projected on the CPU from the same sun direction. Depth is packed into
-  // RGBA so no WEBGL_depth_texture extension is required.
   const shadowProgram = buildProgram(`
     attribute vec3 point;
     varying mediump float depth;
@@ -249,8 +223,6 @@ export function createCoast(canvas) {
     gl.vertexAttribPointer(index, count, gl.FLOAT, false, 52, start)
   }
 
-  // Shadow framebuffer. If it is incomplete on some device, shadows fall
-  // back to projected blobs and the main pass samples nothing.
   const shadowCfg = LOW_POLY_DAY_LIGHTING.shadow
   const shadowTexture = gl.createTexture()
   gl.bindTexture(gl.TEXTURE_2D, shadowTexture)
@@ -271,9 +243,6 @@ export function createCoast(canvas) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
   shadowCfg.map = shadowReady
 
-  // Light basis from the one sun direction. right/up span the shadow map,
-  // depth runs along the sun ray. The frustum follows the player, snapped
-  // to whole texels so shadow edges do not swim while moving.
   const sunDir = unit(LOW_POLY_DAY_LIGHTING.key.from)
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
   const lightRight = unit(cross([0, 1, 0], sunDir))
@@ -295,7 +264,6 @@ export function createCoast(canvas) {
       out[1] = dot(rel, lightUp) / radius
       out[2] = 0.5 - dot(rel, sunDir) / shadowDepthRange
     }
-    // World -> shadow texture coordinates, matching projectLight.
     const row = (axis, scale) => [axis[0] * scale, axis[1] * scale, axis[2] * scale,
       0.5 - dot(center, axis) * scale]
     const rx = row(lightRight, 0.5 / radius), ry = row(lightUp, 0.5 / radius)
@@ -306,7 +274,6 @@ export function createCoast(canvas) {
     return { projectLight, matrix }
   }
 
-  // Batch the island instead of uploading each stair and road section separately.
   const points = count => Array.from({ length: count }, () => new Float32Array(6))
   const corners = points(8)
   const vertices = new Float32Array(576 * 36 * 52)
@@ -333,17 +300,14 @@ export function createCoast(canvas) {
     vertices[offset++] = p[5]
   }
 
-  // Corners carry camera space in 0..2 and world space in 3..5.
   const volume = (a, b, c) => a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
     a[2] * (b[0] * c[1] - b[1] * c[0])
   function quad(a, b, c, d, color, shade = 1, haze = 0, alpha = 1) {
-    // Translucent decals, blobs and pools receive shadows but never cast.
     if (casting && alpha !== 1) return // decals and water (alpha 2) never cast
     if (offset === vertices.length) flush()
     const ux = c[3] - a[3], uy = c[4] - a[4], uz = c[5] - a[5]
     const vx = d[3] - b[3], vy = d[4] - b[4], vz = d[5] - b[5]
     let x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx
-    // Faces are wound both ways, so turn each normal toward the eye.
     const facing = volume(a, b, c) || volume(a, c, d)
     const k = (facing < 0 ? -1 : 1) / (Math.hypot(x, y, z) || 1)
     const r = (color >> 16) / 255, g = (color >> 8 & 255) / 255, bl = (color & 255) / 255
@@ -371,17 +335,13 @@ export function createCoast(canvas) {
     }
   }
 
-  // Test the whole skyline before projecting its individual faces.
   function inView(p, radius) {
-    // Casters beyond the shadow frustum are clipped by it anyway; do not
-    // spend CPU generating landmarks the map cannot contain.
     if (casting) return Math.hypot(p.x - frameS.x, p.n - frameS.n) < 150
     project(corners[0], p.x, p.y, -p.n)
     const [x, , z] = corners[0]
     return Math.abs(x) <= z + radius
   }
 
-  // Turn a profile of heights and radii around a vertical axis.
   function lathe(x, n, profile) {
     for (let i = 0; i < 12; i++) {
       const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
@@ -400,7 +360,6 @@ export function createCoast(canvas) {
   function bellArch() {
     const { x, y, n } = bell
     if (!inView(bell, 170)) return
-    // Leave room for the full 9.4 m camera boom beyond the 32 m shelf.
     for (const side of [-1, 1]) {
       const end = n + side * 53
       box(x, y + 22, end, 15, 68, 15, lime)
@@ -451,7 +410,6 @@ export function createCoast(canvas) {
   }
 
   function limeKiln() {
-    // Seaward of the bend so the chimney stays left of Bell at the first cut.
     const kiln = { x: -327, n: -223, y: WATER }
     if (!inView(kiln, 108)) return
     const { x, n } = kiln
@@ -470,7 +428,6 @@ export function createCoast(canvas) {
   function basaltNeedle() {
     if (!inView(needle, 180)) return
     const { x, n, y } = needle
-    // Each course runs between two cross sections [height, west, east, half depth].
     function rock(side, base, tip, color) {
       for (let i = 0; i < 8; i++) {
         const [h, l, r, d] = i & 2 ? tip : base
@@ -503,7 +460,6 @@ export function createCoast(canvas) {
     for (const side of [-1, 1]) {
       const hub = x + side * 49, axis = n - (side < 0 ? 26 : 0)
       const height = 34 + side * 3
-      // Stepped brine pans sit below the road on the seaward side.
       for (let i = 0; i < 3; i++) {
         const level = y - i * 1.5 - 1
         for (let j = 0; j < 3; j++) {
@@ -526,8 +482,6 @@ export function createCoast(canvas) {
       for (let i = 0; i < 3; i++) {
         const a = i * Math.PI * 2 / 3 + side * 0.45 + s.ticks / HZ * (0.65 + side * 0.08)
         const sin = Math.sin(a), cos = Math.cos(a)
-        // Pitch the disc back. The shadow map throws the vanes onto the
-        // pans below along the real sun direction; no painted copy.
         function blade(from, to, left, right, color) {
           for (let k = 0; k < 4; k++) {
             const r = k < 2 ? from : to
@@ -555,7 +509,6 @@ export function createCoast(canvas) {
     if (!inView(home, 165)) return
     const { x, n, y } = home
     for (const side of [-1, 1]) {
-      // The painted tracks leave the quay as two flared, upturned launch rails.
       box(x + 8 * side, y + 0.03, n - 6, 3.8, 0.05, 12, tile)
       for (let i = 0; i < 10; i++) {
         for (let k = 0; k < 8; k++) {
@@ -572,7 +525,6 @@ export function createCoast(canvas) {
             n - 12 - t * (66 - 21 * t), 2, height - WATER, 3, ink)
         }
       }
-      // Hang folded bolts of cloth on the lines between the waterfront houses.
       for (let i = 0; i < 5; i++) {
         const u = side * (36 + i * 11)
         cottage(x + u, n - 29 - i % 2 * 4, 10 + (i * 3) % 5, i % 2 ? tile : teal)
@@ -609,7 +561,6 @@ export function createCoast(canvas) {
     }
     if (!inView(mill, 160)) return
     const { x, y, n } = loft
-    // The sawtooth roofs flank the stair. Keep the spare against open sky.
     for (const side of [-1, 1]) {
       const end = x + side * 38
       box(end, y + 9, n + 24, 45, 38, 18, lime)
@@ -638,7 +589,6 @@ export function createCoast(canvas) {
     for (const columns of edges) {
       let previous = 0
       for (let i = 0; i < columns.length; i++) {
-        // Reject a strip only when both profiles lie outside the same clip plane.
         let outside = 7
         for (let j = 0; j < right.length; j++) {
           const p = columns[i][j]
@@ -649,13 +599,9 @@ export function createCoast(canvas) {
           if (x <= z) outside &= ~4
         }
         if (i && !(previous & outside)) {
-          // Water bands only. Rock bands here overlapped the solid block
-          // and the island skirt on near-coplanar faces, which aliased
-          // into fine vertical moire striping on cliff faces.
           for (let j = 3; j < bands.length; j++) {
             quad(left[j], left[j + 1], right[j + 1], right[j], bands[j], 1, 0, 2)
           }
-          // Surf breathing over the foot of the rock.
           quad(left[3], left[4], right[4], right[3], 0xffffff, 1, 0, 0.3 + 0.25 * Math.sin(clock / 25 + i))
         }
         previous = outside
@@ -666,7 +612,6 @@ export function createCoast(canvas) {
     }
   }
 
-  // Short, broken strokes across the deeper water. Keep them anchored during turns.
   function whitecaps(s) {
     const x0 = Math.floor(s.x / 22), n0 = Math.floor(s.n / 22)
     for (let i = x0 - 8; i <= x0 + 8; i++) for (let j = n0 - 8; j <= n0 + 8; j++) {
@@ -705,7 +650,6 @@ export function createCoast(canvas) {
       }
       quad(corners[0], corners[1], corners[2], corners[3], color)
     }
-    // Rope fence with red tassels along both edges, as in the concept art.
     for (const side of [-1, 1]) {
       const edge = side * (p.width / 2 - 0.28)
       for (let i = 0; i <= 8; i++) {
@@ -721,7 +665,6 @@ export function createCoast(canvas) {
         }
       }
     }
-    // Match the chart's twenty alternating stitches, joined at each fold.
     const step = half / 10
     for (let i = 0; i < 20; i++) {
       const t = i * step - half, u = i % 2 ? 1.45 : -1.45
@@ -734,11 +677,6 @@ export function createCoast(canvas) {
   }
 
   function drawJunctions() {
-    // Connected junctions: one apron per meeting point, drawn over the
-    // strip ends at a single height, so crossings read as one continuous
-    // road surface instead of overlapping patches fighting for depth.
-    // Bend apexes are not junctions: the centerline arcs past them, so an
-    // apron and ring there sat beside the road as stray discs and chords.
     const onLine = j => roadLines.some(line => line.some(p => Math.hypot(p.x - j.x, p.n - j.n) < 1))
     for (const j of junctions.filter(onLine)) {
       for (const [radius, lift, color] of [[ROAD_WIDTH / 2 + 1.6, 0.01, 0x984d3d],
@@ -751,7 +689,6 @@ export function createCoast(canvas) {
           quad(corners[0], corners[1], corners[2], corners[2], color)
         }
       }
-      // Painted ring stitching the apron to the strips it joins.
       for (let i = 0; i < 36; i++) {
         const a = i * Math.PI / 18, b = (i + 1) * Math.PI / 18, r = ROAD_WIDTH / 2 - 0.6
         project(corners[0], j.x + r * Math.cos(a), j.y + 0.04, -j.n + r * Math.sin(a))
@@ -763,49 +700,27 @@ export function createCoast(canvas) {
     }
   }
 
-  // Natural island skirt: the walkable atlas stays rectangular strips, but
-  // what the eye sees is an irregular coast. Each strip edge grows terraced
-  // bands outward with noise-varied reach (headlands and coves), a beach
-  // shelf at the waterline and rock outcrops, all below cap height so no
-  // route, pad or surface check changes. Segments whose reach would enter
-  // another strip are skipped, so land bridges stay clean.
   const hash2 = (x, n) => { const v = Math.sin(x * 12.9898 + n * 78.233) * 43758.5453; return v - Math.floor(v) }
   function insideStrip(q, x, n, grow = 0) {
     const dx = x - q.x, dn = n - q.n
     return Math.abs(dx * q.cos - dn * q.sin) <= q.width / 2 + grow &&
       Math.abs(dx * q.sin + dn * q.cos) <= q.length / 2 + grow
   }
-  // Varied edge profiles, not one slope everywhere. Each profile is six
-  // [reach fraction, height fraction cap->water, color] rows; a smooth
-  // zone field along the coast picks and blends neighbouring profiles so
-  // transitions ease instead of stepping. Zone overrides keep it logical:
-  // quay wall at the harbor, basalt cliff at Needle, chalk cliff at Bell,
-  // stepped pans at Fans.
   const edgeProfiles = [
-    // chalk cliff: near vertical strata, narrow foot
     [[0.03, 0.24, 0xfff3d8], [0.06, 0.48, 0xe8d9b8], [0.09, 0.72, 0xc9805a],
      [0.14, 0.9, 0xa85a44], [0.34, 1.0, 0x8a5a4a], [0.6, 1.06, 0xf2e3c2]],
-    // stepped terraces: flat treads, short risers
     [[0.2, 0.2, 0xe8d9b8], [0.23, 0.38, 0xc9805a], [0.46, 0.41, 0xdfc9a0],
      [0.49, 0.62, 0xa85a44], [0.74, 0.65, 0xc9a06a], [1.0, 0.98, 0xf2e3c2]],
-    // boulder shore: broken grey-brown slope, rocks in the surf
     [[0.24, 0.28, 0x9a8a7a], [0.44, 0.52, 0x7a6a62], [0.64, 0.68, 0x8a7a6e],
      [0.86, 0.86, 0x6b5a52], [1.08, 1.0, 0x7d6a5c], [1.34, 1.05, 0xa08a72]],
-    // sandy beach shelf: long gentle run into the water
     [[0.3, 0.16, 0xf7e7c2], [0.62, 0.36, 0xf2dcb2], [0.98, 0.56, 0xeed3a2],
      [1.34, 0.76, 0xe8c892], [1.7, 0.93, 0xdfbc82], [2.05, 1.01, 0xf2e3c2]],
-    // grassy bank: green top easing to earth at the waterline
     [[0.26, 0.22, 0x7fae5e], [0.52, 0.42, 0x6d9d54], [0.8, 0.62, 0x8a9a58],
      [1.06, 0.8, 0xa88a5c], [1.3, 0.94, 0xc2a06e], [1.56, 1.02, 0xe6d2a8]],
-    // harbor quay: vertical stone wall, coping, pilings in the water
     [[0.04, 0.28, 0xb8b0a0], [0.06, 0.52, 0x9a9484], [0.08, 0.76, 0x8a8474],
      [0.11, 0.95, 0x6e6a5e], [0.38, 1.0, 0x5e5a4e], [0.64, 1.05, 0x8a8474]]
   ]
   function edgeProfileAt(x, n) {
-    // Slow field walks the coast through cliff, terrace, boulder, beach
-    // and bank in long stretches. Zone overrides ease in over ~45 m so
-    // strata bands morph into the next profile instead of stepping at a
-    // hard radius boundary.
     const field = 2.5 + 2.5 * Math.sin(x * 0.0062 + n * 0.0048 + Math.sin(x * 0.0021 - n * 0.0027) * 2.4)
     let pick = Math.min(4.999, Math.max(0, field))
     const easeTo = (target, cx, cn, radius) => {
@@ -825,12 +740,6 @@ export function createCoast(canvas) {
     for (const p of ground) {
       if (p.kind === 'stairs') continue
       if (Math.hypot(p.x - s.x, p.n - s.n) > p.length / 2 + (casting ? 120 : 230)) continue
-      // One continuous coastline loop around the whole strip, not four
-      // independent edges. Samples share vertices with their neighbours,
-      // corners fan the outward normal around in steps (mitered, rounded
-      // joins instead of sharp wedge spikes or gaps), and reach, profile
-      // rows and strata colours are smoothed along arc length so bands
-      // run unbroken across segment and profile boundaries.
       const hw = p.width / 2, hl = p.length / 2
       const rect = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]]
       const norms = [[0, -1], [1, 0], [0, 1], [-1, 0]]
@@ -844,7 +753,6 @@ export function createCoast(canvas) {
           const t = i / count
           samples.push({ a: a[0] + (b[0] - a[0]) * t, b: a[1] + (b[1] - a[1]) * t, na, corner: false })
         }
-        // Corner fan: same base point, normal slerped to the next edge.
         for (let k = 0; k < 4; k++) {
           const t = k / 4
           const nx = na[0] + (nb[0] - na[0]) * t, ny = na[1] + (nb[1] - na[1]) * t
@@ -858,8 +766,6 @@ export function createCoast(canvas) {
         sm.ey = p.y + p.grade * sm.b
         sm.ox = sm.na[0] * p.cos + sm.na[1] * p.sin
         sm.on = sm.na[1] * p.cos - sm.na[0] * p.sin
-        // Low-frequency erosion only: neighbouring samples agree, so the
-        // coast undulates in long swells instead of sawtooth shards.
         sm.wobble = 0.5 + 0.5 * Math.sin(sm.ex * 0.021 + sm.en * 0.017 +
           Math.sin(sm.ex * 0.006 - sm.en * 0.007) * 2.2)
         sm.reach = 5 + 3.6 * sm.wobble + 0.7 * Math.sin(sm.ex * 0.045 - sm.en * 0.038)
@@ -868,8 +774,6 @@ export function createCoast(canvas) {
         const mixT = pick - lo, ease = mixT * mixT * (3 - 2 * mixT)
         const profA = edgeProfiles[lo], profB = edgeProfiles[hi]
         sm.kind = Math.round(pick)
-        // Rim row tucked 0.35 m inside the cap edge, 2 cm below it, so
-        // the skirt laps over the solid block corner with no seam.
         sm.rows = [[sm.ex - sm.ox * 0.35, sm.ey - 0.02, sm.en - sm.on * 0.35]]
         sm.colors = []
         for (let j = 0; j < 6; j++) {
@@ -880,9 +784,6 @@ export function createCoast(canvas) {
           sm.colors.push(mixRGB(profA[j][2], profB[j][2], ease))
         }
       }
-      // Smooth rows and colours along the loop (circular kernel, two
-      // passes). Strata heights/reach and tints then flow across corners
-      // and profile changes; no disconnected blocks, no hard seams.
       const total = samples.length
       for (let pass = 0; pass < 2; pass++) {
         const srcRows = samples.map(sm => sm.rows.map(r => r.slice()))
@@ -900,9 +801,6 @@ export function createCoast(canvas) {
       }
       for (let i = 0; i < total; i++) {
         const sm = samples[i], next = samples[(i + 1) % total]
-        // Never skip a segment: where the skirt passes under a joining
-        // strip the solid block hides it, and the visible part fills the
-        // join instead of leaving a hole at the seam.
         for (let j = 0; j < 6; j++) {
           const a = sm.rows[j], b = sm.rows[j + 1], c = next.rows[j + 1], d = next.rows[j]
           project(corners[0], a[0], a[1], -a[2])
@@ -916,38 +814,32 @@ export function createCoast(canvas) {
         if (!near || sm.corner) continue
         const seed = hash2(Math.round(ex / 6), Math.round(en / 6))
         if (kind === 5 && i % 2 === 0) {
-          // Quay: coping stones on the lip, wooden pilings in the water.
           box(ex + ox * 0.5, ey - 0.18, en + on * 0.5, 2.6, 0.36, 1.1, 0xd8d0bc, Math.atan2(ox, on))
           const px = ex + ox * (reach * 0.42), pn = en + on * (reach * 0.42)
           box(px, (ey + WATER) / 2 - 0.6, pn, 0.42, ey - WATER + 1.6, 0.42, 0x5e4632)
           box(px, WATER + 0.55, pn, 0.55, 0.3, 0.55, 0x7a5c3e)
         } else if (kind === 2 && i % 2 === 0) {
-          // Boulder shore: clustered rocks, some with tide pools between.
           const rx = ex + ox * reach * (0.7 + 0.4 * seed), rn = en + on * reach * (0.7 + 0.4 * seed)
           const size = 1.4 + 2.4 * seed
           box(rx, WATER + size * 0.2, rn, size * 1.5, size, size * 1.15, 0x6b5a52, seed * 6)
           box(rx + size * 0.75, WATER + size * 0.1, rn + size * 0.4, size * 0.85, size * 0.6, size * 0.7, 0x8a7a6e, seed * 9)
           if (seed > 0.62) box(rx - size * 0.9, WATER + 0.09, rn - size * 0.5, size * 1.3, 0.1, size, 0x3dbbce, seed * 4)
         } else if (kind === 0 && seed > 0.9 && i % 4 === 0) {
-          // Cave notch in the cliff: dark recess under a rock lintel.
           const cx = ex + ox * reach * 0.1, cn = en + on * reach * 0.1
           const yaw = Math.atan2(ox, on)
           box(cx, WATER + 1.7, cn, 3.4, 3.6, 1.2, 0x2e2430, yaw)
           box(cx + ox * 0.7, WATER + 3.9, cn + on * 0.7, 4.4, 1.1, 2.2, 0xc9805a, yaw)
           box(cx + ox * 1.6, WATER + 0.3, cn + on * 1.6, 2.6, 0.9, 1.8, 0x8a5a4a, yaw + 0.4)
         } else if (kind === 4 && i % 2 === 0) {
-          // Grassy bank: tufts and a worn dirt patch above the waterline.
           const gx = ex + ox * reach * 0.45, gn = en + on * reach * 0.45
           const gy = ey + (WATER - ey) * 0.5
           box(gx, gy + 0.35, gn, 0.9, 0.8, 0.9, 0x5a9d68, seed * 6)
           box(gx + 0.8, gy + 0.22, gn + 0.5, 0.6, 0.55, 0.6, 0x7fae5e, seed * 9)
         } else if (kind === 3 && seed > 0.78 && i % 3 === 0) {
-          // Beach: a tide pool and scattered shells stones on the shelf.
           const tx = ex + ox * reach * 1.15, tn = en + on * reach * 1.15
           box(tx, WATER + 0.08, tn, 3.2, 0.1, 2.2, 0x5ae1cc, seed * 5)
           box(tx + 2.2, WATER + 0.18, tn + 1.1, 0.7, 0.4, 0.6, 0xfff3d8, seed * 8)
         } else if (wobble > 0.88 && i % 3 === 0) {
-          // Rock outcrop on some headlands, half in the surf.
           const rx = ex + ox * reach * 0.95, rn = en + on * reach * 0.95
           const size = 1.6 + 2.6 * hash2(rx, rn)
           box(rx, WATER + size * 0.22, rn, size * 1.5, size, size * 1.15, 0x6b4a52, wobble * 6)
@@ -963,16 +855,9 @@ export function createCoast(canvas) {
   const sky = createClouds((o, x, y, z) => project(o, x, y, z), corners, quad, clouds)
   let last = performance.now()
 
-  // One scene generation, two projections: from the sun into the shadow
-  // map (casting: opaque casters only, no sky/water/decals), then from the
-  // camera. Every asset that is drawn also casts, and every surface the
-  // fragment shader lights also receives, so houses, props, trees, the
-  // courier, trike, rays, bridges and terrain all throw dynamic shadows
-  // along the in-game sun direction and moving things update every frame.
   function drawWorld(s) {
     frameS = s
   if (!casting) {
-    // One water-shaded sea plane (alpha 2 selects waterShade in shader).
     project(corners[0], s.x - 1200, WATER, -s.n - 1200)
     project(corners[1], s.x + 1200, WATER, -s.n - 1200)
     project(corners[2], s.x + 1200, WATER, -s.n + 1200)
@@ -981,15 +866,9 @@ export function createCoast(canvas) {
     scenery.water(s)
   }
   for (const p of ground) {
-    // Solid island: every walkable strip is a full block from its cap at
-    // gameplay elevation down below the waterline, never a thin slab
-    // floating over a hollow. Sides stay visible as cliff where the
-    // organic skirt does not cover them.
     const height = p.y - (WATER - 3)
     box(p.x, p.y - height / 2, p.n, p.width, height, p.length,
       p.kind === 'stairs' ? 0xad654b : 0xd99158, p.yaw, p.grade)
-    // Road paint sits within 2 cm of gameplay elevation so feet and
-    // tires, which rest 4 cm above it, never sink under the texture.
     if (p.kind === 'road') box(p.x, p.y - 0.01, p.n, ROAD_WIDTH, 0.04, p.length, 0x984d3d, p.yaw, p.grade)
   }
   for (const p of ground) {
@@ -1017,7 +896,6 @@ export function createCoast(canvas) {
   saltFans(s)
   harborRails()
   dyeWorks()
-  // Leave clearance for the follow camera when the courier passes under the spare.
   const rail = loft.y + 7
   for (const side of [-1, 1]) {
     box(loft.x + side * 3.2, (rail + WATER) / 2, loft.n, 0.2, rail - WATER, 0.2, 0x29394a)
@@ -1026,7 +904,6 @@ export function createCoast(canvas) {
   if (!s.loftTaken) {
     box(loft.x, rail - 1.25, loft.n, 2.4, 2.5, 0.18, 0xffb426)
     box(loft.x, rail - 2, loft.n, 2.4, 0.14, 0.2, 0x29394a)
-    // Spread the corners over the rail so the spare reads from either approach.
     for (const side of [-1, 1]) {
       for (let i = 0; i < 8; i++) {
         const edge = i & 1
@@ -1041,8 +918,6 @@ export function createCoast(canvas) {
   scenery.village(s)
   scenery.dressing(s)
   scenery.life(s)
-  // Splash: expanding foam rings and ballistic droplets where the fall
-  // hit the water, sized by impact speed.
   if (s.splash && !casting) {
     const t = s.splash / 60, power = Math.min(1.6, (s.splashSpeed || 6) / 8)
     for (const [r, alpha] of [[1 + t * 7 * power, 0.55 * Math.exp(-t * 2.2)],
@@ -1070,7 +945,6 @@ export function createCoast(canvas) {
   if (s.parked) scenery.shadow(s.x, s.y, s.n, 0.7)
   for (const post of tethers) {
     const ray = rayPose(s, post)
-    // Only over its own perch or the quay, where there is ground to catch it.
     if (ray.tethered) scenery.shadow(ray.x, post.y, ray.n, 1.8)
     else if (s.result) scenery.shadow(ray.x, home.y, ray.n, 1.8)
   }

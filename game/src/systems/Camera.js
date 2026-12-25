@@ -4,7 +4,6 @@ import { ground, home, loft, tethers } from '../level/Atlas.js'
 export function orbit(s, dx, dy) {
   if (!dx && !dy) return
   // Full 360 orbit while riding: yaw is unbounded and the follow only
-  // eases back after a long hands-off stretch, never fighting the drag.
   s.lookTicks = s.parked ? HZ / 5 : HZ * 4
   s.yaw += dx * CAMERA.drag
   s.pitch = Math.max(CAMERA.min, Math.min(CAMERA.max, s.pitch + dy * CAMERA.drag))
@@ -34,7 +33,6 @@ function recenter(s, dragging) {
   const turn = s.heading + (s.reverseView ? Math.PI : 0) - s.yaw
   const delta = Math.atan2(Math.sin(turn), Math.cos(turn))
   // Gentle return only, and only at speed: a parked or slow trike keeps
-  // whatever orbit the player chose, all the way around.
   if (Math.abs(s.speed) > 3) s.yaw += Math.max(-0.012, Math.min(0.012, delta * 0.018))
 }
 
@@ -50,7 +48,6 @@ function tilt(s) {
     pitch = Math.max(pitch, 0.5 * (s.panels === 2 ? Math.abs(side) : side))
   }
   // On foot the eye can pass as close as the wingtip. Lift over the sail
-  // instead of collapsing the boom into the courier after dismount.
   const rig = s.parked
   if (rig && s.panels && Math.hypot(s.x - rig.x, s.n - rig.n) < 11) {
     const sin = Math.sin(rig.heading), cos = Math.cos(rig.heading)

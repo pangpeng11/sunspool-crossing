@@ -77,7 +77,6 @@ export function drawCourier(s, project, corners, solid, quad) {
   const wind = s.parked ? 0 : Math.abs(s.speed) / TRIKE.caps[2] + Math.abs(s.slip || 0) * 0.45 + (s.boostTicks ? 0.25 : 0)
   const time = (s.clock || 0) / 60
   // Ambient breeze blows toward the north-west; crosswind is its lateral
-  // component against the heading, apparent wind grows with speed.
   const breeze = 0.16 + 0.07 * Math.sin(time * 0.7)
   const crosswind = breeze * Math.sin(s.heading - 2.35) + (s.parked ? 0 : s.bank * 0.35)
   for (let i = 0; i < s.panels; i++) {
@@ -92,8 +91,6 @@ export function drawCourier(s, project, corners, solid, quad) {
       const edge = u * (1 - t)
       const mast = (0.5 + t * rise) / (rise + 0.57)
       // Cloth physics, cheaply: billow belly grows with apparent wind,
-      // flap ripples travel from mast to leech, crosswind leans the whole
-      // panel, acceleration (dive) surges it. Idle breeze still breathes.
       const belly = Math.sin(Math.PI * u) * Math.sin(Math.PI * Math.min(1, t * 1.15))
       const flap = Math.sin(time * (5 + 9 * wind) - u * 7 - t * 3 + side * 1.7)
       const billow = belly * (0.05 + 0.34 * wind + 0.1 * Math.abs(s.dive)) * spread
@@ -202,8 +199,6 @@ export function drawCourier(s, project, corners, solid, quad) {
   ])
 
   // Scarf as a segmented cloth chain: each segment lags the one before,
-  // lift and stream length follow apparent wind (speed + breeze), lateral
-  // sway follows crosswind, bank and steering; idle it hangs and breathes.
   const pace = riding ? Math.abs(s.speed) / TRIKE.caps[2] : Math.min(1, Math.abs(s.speed) / 8)
   const flutter = 0.14 + pace * 0.95 + breeze * 0.35
   for (const side of [-1, 1]) {

@@ -46,7 +46,6 @@ export function cancelDrift(s) {
 function drive(s, steer, throttle, brake, driftHeld) {
   if (s.velHeading === undefined) { s.velHeading = s.heading; s.slip = 0; s.driftDist = 0; s.boostTicks = 0; s.boostPower = 0 }
   // Releasing Shift cashes in a long enough drift as a small boost:
-  // longer slide, stronger and longer burst, both capped.
   if (s.driftHeld && !driftHeld) {
     if (s.driftDist >= DRIFT.boostAt && s.speed > 0) {
       const extra = Math.min(1, (s.driftDist - DRIFT.boostAt) / (DRIFT.boostCap - DRIFT.boostAt))
@@ -69,8 +68,6 @@ function drive(s, steer, throttle, brake, driftHeld) {
   const delta = target - before
   s.speed = Math.abs(delta) <= step + 1e-9 ? target : before + Math.sign(delta) * step
   // Handbrake drift: Shift while riding. Rear grip drops, yaw rate rises, and the velocity direction lags the heading, so the
-  // trike slides sideways; counter-steering turns the nose back toward
-  // the velocity and kills the slip. Speed scrubs off while sliding.
   s.drifting = driftHeld && s.speed > (s.drifting ? DRIFT.keepSpeed : DRIFT.minSpeed) && (steer !== 0 || Math.abs(s.slip) > DRIFT.slip)
   if (s.drifting && throttle > 0) s.speed = Math.max(0, s.speed - 5 / HZ)
   const distance = (before + s.speed) / (2 * HZ)
@@ -78,7 +75,6 @@ function drive(s, steer, throttle, brake, driftHeld) {
   if (s.drifting) {
     turn *= 1.55
     // Past ~35 degrees of slip the nose stops winding further into the
-    // slide; counter-steer (turn against the slip) is unaffected.
     if (Math.sign(turn) === Math.sign(s.slip) && Math.abs(s.slip) > 0.62) {
       turn *= Math.max(0.15, 1 - (Math.abs(s.slip) - 0.62) * 2.2)
     }
@@ -87,8 +83,6 @@ function drive(s, steer, throttle, brake, driftHeld) {
   s.yaw += turn
   if (s.speed > 0) {
     // Grip pulls the velocity direction toward the heading: fast on
-    // rails, slow while drifting, faster again past the slip limit so
-    // the slide stays recoverable instead of spinning out.
     const grip = s.drifting ? (Math.abs(s.slip) > 0.6 ? 2.6 : 0.95) : 10
     s.velHeading += wrap(s.heading - s.velHeading) * (1 - Math.exp(-grip / HZ))
   } else s.velHeading = s.heading
@@ -113,7 +107,6 @@ export function travel(s, right, forward, run, brake) {
     s.fall++
     if (s.splash) {
       // Settle in the water: sink a little, bob, foam ring spreads (drawn
-      // from s.splash), then the usual recovery with its +5 s penalty.
       s.splash++
       s.fallY = WATER - 0.55 + 0.18 * Math.sin(s.splash / 6) * Math.exp(-s.splash / 30)
       s.fallVx *= 0.92
@@ -134,7 +127,6 @@ export function travel(s, right, forward, run, brake) {
       return
     }
     // Real fall: gravity accelerates downward, forward momentum carries
-    // the courier/trike out over the water instead of dropping straight.
     s.fallVy -= GRAVITY / HZ
     const drag = Math.exp(-0.12 / HZ)
     s.fallVx *= drag
@@ -154,9 +146,6 @@ export function travel(s, right, forward, run, brake) {
   const heading = s.heading
   if (s.parked) {
     // Smooth locomotion: speed ramps instead of snapping 0<->walk/run,
-    // heading turns toward the input direction at a finite rate, and the
-    // stride phase advances by real distance and eases out through `gait`
-    // instead of resetting, so limbs never jump between frames.
     const target = right || forward ? (run ? RUN : WALK) : 0
     const rate = (target > s.walkSpeed ? 16 : 22) / HZ
     s.walkSpeed += Math.max(-rate, Math.min(rate, target - s.walkSpeed))
@@ -185,7 +174,6 @@ export function travel(s, right, forward, run, brake) {
   if (y === null) {
     if (!s.parked && shore(x, n, 0, s.spans)) { s.speed = 0; cancelDrift(s); return }
     // Leave the track with the momentum we had: horizontal velocity from
-    // current speed/heading, vertical from the slope we were riding.
     const pace = s.parked ? s.walkSpeed : s.speed
     const dir = !s.parked && pace > 0 ? (s.velHeading ?? s.heading) : s.heading
     s.fallVx = Math.sin(dir) * pace

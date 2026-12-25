@@ -1,8 +1,6 @@
 import { WATER } from '../core/Constants.js'
 import { ground, spans, home, needle, fans, mill, bell, loft, tethers, ROAD_WIDTH, junctions, elevation, roadLines } from './Atlas.js'
 
-// Sun disc, key light and shadows all derive from lighting.key.from,
-// so the visible sun is the actual light source, not a static decoration.
 const hash = k => { const v = Math.sin(k * 91.7) * 43758.5; return v - Math.floor(v) }
 const clear = (x, n) => [home, loft, ...tethers, ...spans.flatMap(s => s.pads)]
   .every(p => Math.hypot(x - p.x, n - p.n) > 9)
@@ -12,7 +10,6 @@ const onRoad = (x, n) => ground.some(p => {
   return Math.abs(dx * p.cos - dn * p.sin) < ROAD_WIDTH / 2 + 1 && Math.abs(dx * p.sin + dn * p.cos) < p.length / 2 + 1
 })
 
-// Scattered once. Ground litter goes anywhere off the road, tall props only on the rim.
 const litter = [], props = []
 ground.filter(p => p.kind === 'shelf').forEach((p, j) => {
   const at = (u, v) => ({ x: p.x + u * p.cos + v * p.sin, n: p.n - u * p.sin + v * p.cos, y: p.y })
@@ -30,7 +27,6 @@ ground.filter(p => p.kind === 'shelf').forEach((p, j) => {
   }
 })
 
-// Road shoulders outside the painted lane.
 for (const [j, p] of ground.entries()) {
   if (p.kind !== 'road' || p.width < 16) continue
   for (let v = -p.length / 2 + 4; v < p.length / 2; v += 9) for (const side of [-1, 1]) {
@@ -40,14 +36,12 @@ for (const [j, p] of ground.entries()) {
   }
 }
 
-// Distance from a point to a walkable rectangle.
 const gap = (p, x, n) => {
   const dx = x - p.x, dn = n - p.n
   return Math.hypot(Math.max(0, Math.abs(dx * p.cos - dn * p.sin) - p.width / 2),
     Math.max(0, Math.abs(dx * p.sin + dn * p.cos) - p.length / 2))
 }
 
-// Islets of houses in the water beside the roads, well clear of anything walkable.
 const islets = []
 const solidGround = ground.concat(spans, spans.flatMap(s => s.pads))
 for (const [j, p] of ground.entries()) {
@@ -73,7 +67,6 @@ export function createClouds(project, corners, quad, clouds) {
   const tones = [0xf8fafc, 0xeef5fb, 0xd5e4f0]
   return s => {
     for (let i = 0; i < 18; i++) {
-      // Ride with the courier on a wide ring, high above anything reachable.
       const bearing = i * 0.35 + clouds.drift / 600, far = 420 + 220 * hash(i)
       const cx = s.x + far * Math.sin(bearing), cn = s.n + far * Math.cos(bearing)
       const cy = 45 + 90 * hash(i + 0.4)
@@ -84,7 +77,6 @@ export function createClouds(project, corners, quad, clouds) {
           face.forEach((p, k) => project(corners[k], cx + (points[p][0] * r + dx) * Math.cos(bearing),
             cy + points[p][1] * r * 0.6 + dy, -cn + (points[p][0] * r + dx) * Math.sin(bearing) + points[p][2] * r * 0.5))
           const [a, b, c] = corners
-          // Draw only the near side: without depth, far faces would paint over it.
           if (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]) <= 0) continue
           const up = face.reduce((sum, p) => sum + points[p][1], 0)
           quad(a, b, c, c, tones[up > 0.8 ? 0 : up > -0.8 ? 1 : 2])
@@ -95,7 +87,6 @@ export function createClouds(project, corners, quad, clouds) {
 }
 
 export function createScenery(project, corners, box, quad, lighting) {
-  // A flat polygon of four points. Alpha below 1 tints whatever lies under it.
   function flat(points, color, alpha = 1) {
     points.forEach(([x, y, n], i) => project(corners[i], x, y, -n))
     quad(corners[0], corners[1], corners[2], corners[3], color, 1, 0, alpha)
@@ -104,9 +95,6 @@ export function createScenery(project, corners, box, quad, lighting) {
     const at = i => [x + rx * Math.cos(i * Math.PI / 4), y, n + rn * Math.sin(i * Math.PI / 4)]
     for (let i = 0; i < 8; i += 2) flat([[x, y, n], at(i), at(i + 1), at(i + 2)], color, alpha)
   }
-  // Fallback only, when the shadow-map framebuffer is unavailable: a soft
-  // ellipse stretched along the sun azimuth, length growing with height.
-  // With the map live this is a no-op; real shadows replace the blobs.
   const [kx, ky, kz] = lighting.key.from
   function shadow(x, y, n, r, height = 0) {
     if (lighting.shadow.map !== false) return
@@ -125,8 +113,6 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
   }
 
-  // Detailing kit (low-poly research: silhouette, secondary forms, one-segment
-  // trim catching light, vertex-color variation, baked AO at contact).
   const tone = (c, f) => {
     const m = v => Math.max(0, Math.min(255, Math.round(v * f)))
     return m(c >> 16) << 16 | m(c >> 8 & 255) << 8 | m(c & 255)
@@ -135,7 +121,6 @@ export function createScenery(project, corners, box, quad, lighting) {
     disc(x, y + 0.08, n, r, r * 0.85, 0x2b2118, 0.16)
     disc(x, y + 0.11, n, r * 0.62, r * 0.52, 0x2b2118, 0.22)
   }
-  // Flat detail quad on a vertical face: u along yaw, v up, off outward.
   let faceLayer = 0
   function face(x, y, n, yaw, u0, v0, u1, v1, off, color, alpha = 1) {
     off += Math.sign(off || 1) * (0.035 + 0.012 * (faceLayer++ % 6))
@@ -144,7 +129,6 @@ export function createScenery(project, corners, box, quad, lighting) {
     flat([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)], color, alpha)
   }
 
-  // Screen space: a vertex at depth 1 lands where its x and y say.
   function sky(s) {
     const far = (bearing, height) => {
       project(corners[7], s.x + 4000 * Math.sin(bearing), height, -s.n - 4000 * Math.cos(bearing))
@@ -158,9 +142,6 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
     const band = (a, b, color) => paint([[-1, a], [1, a], [1, b], [-1, b]], color)
     const fog = lighting.fog.color
-    // Smooth elevation gradient: many thin steps, no hard horizontal lines
-    // glued to the screen. Anchored to the true horizon, so it moves only
-    // as the sky itself should when the camera pitches.
     const mixc = (a, b, t) => [16, 8, 0].reduce((v, sh) =>
       v | Math.round(((a >> sh) & 255) + (((b >> sh) & 255) - ((a >> sh) & 255)) * t) << sh, 0)
     const stops = [[-2, fog], [0.05, fog], [0.3, 0xa9d8f2], [1.2, 0x74b4e6]]
@@ -182,10 +163,6 @@ export function createScenery(project, corners, box, quad, lighting) {
     const elevation = Math.atan2(ky, Math.hypot(kx, kz))
     const sun = far(bearing, 4000 * Math.tan(elevation))
     if (sun) blob(sun, 0.055, 0.055 * 1.7, 0xfff0b8, 1) // plain disc, no glow/halo
-    // Screen-print cloud strata, anchored in the world: long flat cream and
-    // pale-blue ribbons at fixed bearings and heights on a far ring. They
-    // parallax and turn with the world instead of sliding across the screen
-    // locked to the camera, which read as illogical horizontal lines.
     for (let i = 0; i < 16; i++) {
       const bearing = i * Math.PI / 8 + hash(i + 7) * 0.3
       const far2 = 850 + 250 * hash(i + 3), height = 130 + 170 * hash(i + 5)
@@ -193,7 +170,6 @@ export function createScenery(project, corners, box, quad, lighting) {
       const cx = far2 * Math.sin(bearing), cn = far2 * Math.cos(bearing)
       const tx = Math.cos(bearing), tn = -Math.sin(bearing) // tangent along the ring
       const at = (u, v) => [cx + tx * u, height + v, cn + tn * u]
-      // Tapered ribbon: pointed ends, fuller middle, slight sag.
       const pts = [[-half, 0], [-half * 0.45, thick], [half * 0.45, thick * 0.8], [half, 0],
         [half * 0.45, -thick * 0.7], [-half * 0.45, -thick * 0.9]]
       for (let k = 1; k < pts.length - 1; k++) {
@@ -223,15 +199,8 @@ export function createScenery(project, corners, box, quad, lighting) {
         face(x, y, n, k, -0.3, 0.1, 0.3, 0.14, 0.29, 0x5a9d68, 0.7)
       }
     }
-    // Painted markings follow the road centerline as one continuous
-    // polyline per route. The old per-strip lines crisscrossed at bends,
-    // where the flat, graded and arc strips overlap and each painted its
-    // own straight edge lines and dashes at a different angle.
     const lift = (x, n, fallback) => (elevation(x, n) ?? fallback) + 0.04
     for (const line of roadLines) {
-      // Sample the chain every few metres; at each vertex the tangent is
-      // the average of both segments, so the offset edge lines miter
-      // around the turn instead of crossing or leaving gaps.
       const samples = []
       for (let i = 0; i < line.length - 1; i++) {
         const a = line[i], b = line[i + 1]
@@ -252,7 +221,6 @@ export function createScenery(project, corners, box, quad, lighting) {
         let tx = prev.tx + p.tx, tn = prev.tn + p.tn
         const m = Math.hypot(tx, tn) || 1
         tx /= m; tn /= m
-        // Miter scale keeps the offset distance true through the bend.
         p.miter = Math.min(1.6, 1 / Math.max(0.6, tx * p.tx + tn * p.tn))
         p.tx = tx; p.tn = tn
       }
@@ -266,17 +234,12 @@ export function createScenery(project, corners, box, quad, lighting) {
       for (let i = 0; i < samples.length - 1; i++) {
         const a = samples[i], b = samples[i + 1]
         if (Math.hypot((a.x + b.x) / 2 - s.x, (a.n + b.n) / 2 - s.n) > 130) continue
-        // Edge lines stop at the apron edge; inside it the painted ring
-        // carries the line, so routes never crisscross through a junction.
         if (junctions.some(j => Math.hypot((a.x + b.x) / 2 - j.x, (a.n + b.n) / 2 - j.n) < 8)) continue
         for (const side of [-1, 1]) {
           const [a0, a1] = edgeAt(a, side, 0.07), [b0, b1] = edgeAt(b, side, 0.07)
           flat([a0, a1, b1, b0], 0x2a8a94)
         }
       }
-      // Centre stitch dashes laid by arc length along the same chain, so
-      // they turn with the road; harbor planks run across it. Both stop
-      // before crossings, where the junction apron owns the ground.
       let arc = 0
       for (let i = 0; i < samples.length - 1; i++) {
         const a = samples[i], b = samples[i + 1]
@@ -304,17 +267,11 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
   }
 
-  // Logical placement: cargo and stalls only where goods move (harbor quay,
-  // dye works yard, salt pans); road shoulders get lamps, signs, fences and
-  // trees; open rim gets agave, rocks, cairns and trees. Nothing is pasted
-  // at random: the zone decides what may stand there.
   function dressing(s) {
     for (const { x, y, n, k, yaw, road } of props) {
       if (!near(s, { x, n }, lighting.shadow.casting ? 100 : 150)) continue
       const harbor = Math.hypot(x - home.x, n - home.n) < 130
       const works = Math.hypot(x - mill.x, n - mill.n) < 90 || Math.hypot(x - fans.x, n - fans.n) < 90
-      // Every filler speaks sail-courier coastal village: spools, sailcloth
-      // banners, dye vats, cloth racks, ray signposts, rope fences, salt.
       const pool = harbor ? [0, 1, 11, 12, 5, 14, 0, 3]
         : works ? [13, 14, 11, 0, 15, 1]
         : road ? [2, 6, 12, 3, 11, 10, 14, 9]
@@ -324,7 +281,6 @@ export function createScenery(project, corners, box, quad, lighting) {
       ao(x, y, n, 1.5)
       const wood = 0xc98a4b, darkWood = 0x6b3d2e, ink = 0x20354f
       if (kind === 0) {
-        // Crate: plank body, edge battens, diagonal brace, stencil patch.
         box(x, y + 0.6, n, 1.2, 1.2, 1.2, wood, yaw)
         for (const f of [-0.62, 0.62]) {
           face(x, y, n, yaw, -0.6, 0.08, 0.6, 0.2, f, darkWood)
@@ -338,7 +294,6 @@ export function createScenery(project, corners, box, quad, lighting) {
         box(x + 0.2, y + 1.62, n, 0.75, 0.7, 0.75, 0xdca463, yaw + 0.5)
         box(x + 0.2, y + 1.99, n, 0.82, 0.08, 0.82, darkWood, yaw + 0.5)
       } else if (kind === 1) {
-        // Barrels: bulged staves, three hoops, lid with rim.
         for (const d of [-0.5, 0.6]) {
           const bx = x + d, bn = n + d / 2, c = [0x9c5146, 0xa9673f][d < 0 ? 0 : 1]
           box(bx, y + 0.32, bn, 0.78, 0.64, 0.78, tone(c, 0.88), yaw + d)
@@ -349,7 +304,6 @@ export function createScenery(project, corners, box, quad, lighting) {
           box(bx, y + 1.34, bn, 0.72, 0.07, 0.72, 0xe8c27a, yaw + d)
         }
       } else if (kind === 2) {
-        // Lamp: flared base, collared post, caged lantern, warm glass, finial.
         box(x, y + 0.18, n, 0.55, 0.36, 0.55, ink)
         box(x, y + 0.5, n, 0.34, 0.3, 0.34, tone(ink, 1.25))
         box(x, y + 2.1, n, 0.17, 3.4, 0.17, ink)
@@ -364,7 +318,6 @@ export function createScenery(project, corners, box, quad, lighting) {
         flat([[x, y + 5.15, n], [x + 1.15, y + 4.35, n], [x, y + 4.35, n], [x, y + 4.35, n]], 0xffb426) // sail shade
         disc(x, y + 0.14, n, 2.2, 2.2, 0xffd36b, 0.13) // warm pool
       } else if (kind === 3) {
-        // Fence: capped posts, two rails, rope sagging between.
         for (const d of [-2, 0, 2]) {
           const px = x + d * Math.sin(yaw), pn = n + d * Math.cos(yaw)
           box(px, y + 0.55, pn, 0.2, 1.1, 0.2, darkWood)
@@ -379,7 +332,6 @@ export function createScenery(project, corners, box, quad, lighting) {
           flat([at(t0), at(t1), [at(t1)[0], at(t1)[1] - 0.05, at(t1)[2]], [at(t0)[0], at(t0)[1] - 0.05, at(t0)[2]]], 0x8a5a3a)
         }
       } else if (kind === 4) {
-        // Market stall: plank counter, striped canopy with scalloped edge, goods.
         box(x, y + 0.45, n, 2.2, 0.9, 1.2, 0x8a5a3a, yaw)
         for (let i = -2; i <= 2; i++) face(x, y, n, yaw, i * 0.44 - 0.03, 0.06, i * 0.44 + 0.03, 0.84, 0.62, tone(0x8a5a3a, 0.62))
         box(x, y + 0.95, n, 2.35, 0.12, 1.35, tone(0x8a5a3a, 1.18), yaw)
@@ -397,7 +349,6 @@ export function createScenery(project, corners, box, quad, lighting) {
             n + (Math.floor(j / 2) - 0.5) * 0.24, 0.2, 0.2, 0.2, [0xffb426, 0x18737b, 0xc34836][i + 1] , k + j) // cloth bolts
         }
       } else if (kind === 5) {
-        // Handcart: slatted bed, spoked wheels, handles, sacks.
         box(x, y + 0.72, n, 1.3, 0.18, 2, 0xa9673f, yaw)
         for (const side of [-0.62, 0.62]) for (const h of [0.92, 1.14])
           box(x + side * Math.cos(yaw), y + h, n - side * Math.sin(yaw), 0.08, 0.12, 2, tone(0xa9673f, 0.8), yaw)
@@ -413,7 +364,6 @@ export function createScenery(project, corners, box, quad, lighting) {
         box(x + 0.3, y + 1.0, n + 0.45, 0.7, 0.42, 0.75, 0xd9b06a, yaw - 0.2)
         box(x, y + 1.34, n, 0.55, 0.14, 0.6, 0xc34836, yaw + 0.15) // cloth over load
       } else if (kind === 6) {
-        // Signpost: arrow planks, cloth, cap, base stones.
         box(x, y + 1.15, n, 0.2, 2.3, 0.2, darkWood)
         box(x, y + 2.38, n, 0.34, 0.16, 0.34, tone(darkWood, 1.3), yaw)
         for (const [h, len, c, a] of [[2.05, 1.5, 0xfff1d0, yaw], [1.5, 1.2, 0x18737b, yaw + 1.2]]) {
@@ -426,13 +376,11 @@ export function createScenery(project, corners, box, quad, lighting) {
           face(x, y, n, a, -len / 2 + 0.12, h - 0.03, len / 2 - 0.12, h + 0.03, 0.07, tone(c, 0.7))
         }
         box(x + 0.28, y + 1.78, n, 0.3, 0.55, 0.06, 0xc34836, yaw) // hanging cloth
-        // Kite-ray icon painted on the top plank: diamond wings, tail.
         face(x, y, n, yaw, -0.42, 2.05, 0, 2.24, 0.08, 0x20354f)
         face(x, y, n, yaw, 0, 2.05, 0.42, 2.24, 0.08, 0x20354f)
         face(x, y, n, yaw, -0.05, 1.82, 0.05, 2.05, 0.08, 0x20354f)
         for (let i = 0; i < 3; i++) box(x + (i - 1) * 0.4, y + 0.12, n + (i % 2) * 0.3, 0.42, 0.24, 0.38, 0x9a8d8a, k + i)
       } else if (kind === 7) {
-        // Rock cluster: faceted sizes, crack lines, mossy tops, layered bush.
         box(x, y + 0.35, n, 1.5, 0.7, 1.15, 0x9a8d8a, k)
         box(x - 0.55, y + 0.62, n + 0.3, 0.85, 0.95, 0.8, tone(0x9a8d8a, 1.1), k + 0.7)
         box(x + 0.75, y + 0.22, n - 0.45, 0.7, 0.45, 0.65, tone(0x9a8d8a, 0.82), k + 1.4)
@@ -442,7 +390,6 @@ export function createScenery(project, corners, box, quad, lighting) {
         box(x + 0.7, y + 0.95, n + 0.45, 0.7, 0.65, 0.7, 0x6aa96c, k)
         box(x + 1.05, y + 1.2, n + 0.7, 0.45, 0.45, 0.45, 0x86c47c, k + 1.1)
       } else if (kind === 9) {
-        // Indigo agave: layered rosette, pale heart, dry outer leaves.
         for (let i = 0; i < 9; i++) {
           const a = i * Math.PI * 2 / 9 + k, lean = 0.55 + 0.35 * hash(k + i), h = 1.3 + 0.7 * hash(k + i + 9)
           flat([[x, y, n], [x + 0.24 * Math.cos(a + 1.57), y, n + 0.24 * Math.sin(a + 1.57)],
@@ -451,7 +398,6 @@ export function createScenery(project, corners, box, quad, lighting) {
         }
         box(x, y + 0.35, n, 0.4, 0.7, 0.4, 0x6a7ab8, k)
       } else if (kind === 10) {
-        // Cairn: stacked courses, side stones, cap, moss.
         for (let i = 0; i < 5; i++) box(x, y + 0.2 + i * 0.38, n, 1.15 - i * 0.2, 0.38, 0.95 - i * 0.16,
           [0x9a8d8a, 0xb0a49c, 0x8d7b78, 0xc4b8ae, 0xa89a90][i], k + i * 0.4)
         box(x, y + 2.18, n, 0.3, 0.3, 0.3, 0xc34836, k)
@@ -459,8 +405,6 @@ export function createScenery(project, corners, box, quad, lighting) {
           0.45, 0.28, 0.4, tone(0x9a8d8a, 0.85 + i * 0.12), k + i)
         face(x, y, n, k, -0.4, 0.35, 0.4, 0.45, 0.5, 0x5a9d68, 0.75)
       } else if (kind === 11) {
-        // Thread spool: flanged cylinder wound with golden thread, loose
-        // end trailing to a needle stone. The courier's own motif.
         box(x, y + 0.14, n, 1.15, 0.28, 1.15, darkWood, yaw)
         box(x, y + 0.85, n, 0.82, 1.15, 0.82, 0xffb426, yaw)
         for (const h of [0.48, 0.72, 0.96, 1.2]) box(x, y + h, n, 0.9, 0.09, 0.9, 0xd9772f, yaw)
@@ -468,7 +412,6 @@ export function createScenery(project, corners, box, quad, lighting) {
         box(x + 0.85, y + 0.1, n + 0.4, 0.9, 0.07, 0.12, 0xffb426, yaw + 0.5) // loose thread
         box(x + 1.35, y + 0.16, n + 0.65, 0.34, 0.3, 0.3, 0x9a8d8a, k) // needle stone
       } else if (kind === 12) {
-        // Sailcloth banner on a mast: triangular sail, zigzag stitch, pennant.
         box(x, y + 1.9, n, 0.16, 3.8, 0.16, ink)
         box(x, y + 0.25, n, 0.7, 0.5, 0.7, 0x9a8d8a, yaw)
         const bx = Math.cos(yaw), bn = -Math.sin(yaw)
@@ -481,15 +424,12 @@ export function createScenery(project, corners, box, quad, lighting) {
         }
         flat([[x, y + 3.95, n], [x + 0.85 * bx, y + 3.72, n + 0.85 * bn], [x, y + 3.55, n], [x, y + 3.55, n]], 0xc34836)
       } else if (kind === 13) {
-        // Dye vat: stone ring, coloured liquor, cloth draped over the rim,
-        // stirring pole. Belongs at the dye works and salt pans.
         box(x, y + 0.45, n, 1.7, 0.9, 1.7, 0x8d7b78, yaw)
         box(x, y + 0.94, n, 1.45, 0.12, 1.45, [0x18737b, 0xc34836, 0x5a3d8a][Math.abs(k) % 3], yaw)
         box(x + 0.72, y + 0.72, n, 0.14, 0.85, 0.9, 0xfff1d0, yaw) // cloth over rim
         box(x - 0.4, y + 1.45, n + 0.3, 0.09, 2.1, 0.09, darkWood, yaw + 0.35) // stirring pole
         box(x + 1.25, y + 0.3, n + 0.6, 0.62, 0.6, 0.62, 0x9c5146, yaw)
       } else if (kind === 14) {
-        // Cloth drying rack: two posts, rope, three dyed cloths with hems.
         for (const d of [-1.6, 1.6]) {
           box(x + d * Math.cos(yaw), y + 1.25, n - d * Math.sin(yaw), 0.15, 2.5, 0.15, ink)
           box(x + d * Math.cos(yaw), y + 0.16, n - d * Math.sin(yaw), 0.5, 0.32, 0.5, 0x9a8d8a, yaw)
@@ -502,14 +442,12 @@ export function createScenery(project, corners, box, quad, lighting) {
           box(x + i * 1.05 * Math.cos(yaw), y + 1.22, n - i * 1.05 * Math.sin(yaw), 0.88, 0.12, 0.09, tone(c, 0.75), yaw)
         }
       } else if (kind === 15) {
-        // Salt stack: white pan crust slabs and a harvest basket.
         box(x, y + 0.22, n, 1.9, 0.44, 1.5, 0xf7f3e8, yaw)
         box(x + 0.15, y + 0.58, n, 1.4, 0.3, 1.1, 0xfffdf4, yaw + 0.2)
         box(x - 0.1, y + 0.86, n, 0.9, 0.26, 0.75, 0xffffff, yaw - 0.15)
         box(x + 1.45, y + 0.32, n + 0.4, 0.72, 0.64, 0.72, 0xa9673f, yaw)
         box(x + 1.45, y + 0.7, n + 0.4, 0.6, 0.18, 0.6, 0xffffff, yaw)
       } else {
-        // Tree: tapered trunk segments, branch stubs, layered canopy clusters.
         box(x, y + 0.45, n, 0.52, 0.9, 0.52, tone(darkWood, 0.85), k)
         box(x, y + 1.25, n, 0.38, 0.9, 0.38, darkWood, k + 0.4)
         box(x, y + 2.0, n, 0.26, 0.8, 0.26, tone(darkWood, 1.15), k + 0.8)
@@ -537,8 +475,6 @@ export function createScenery(project, corners, box, quad, lighting) {
       const gx = Math.floor(s.x / 17) + i, gn = Math.floor(s.n / 17) + j, k = gx * 57 + gn
       const x = gx * 17 + 12 * hash(k) + 2.5 * Math.sin(t * 0.6 + k), n = gn * 17 + 12 * hash(k + 0.7)
       if (elevation(x, n) !== null) continue // sea bands never cross the island
-      // No flat blue patches: the sea plane shader carries color, waves
-      // and sparkle. Here only faint foam flecks ride on top.
       const w = 2 + 4 * hash(k + 2), y = WATER + 0.05 + 0.04 * hash(k + 4)
       flat([[x - w, y, n], [x, y, n + 0.5], [x + w, y, n], [x, y, n - 0.08]], 0xeafcff, 0.16)
       const glint = Math.sin(t * 2.3 + k * 7)
@@ -547,10 +483,8 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
   }
 
-  // Moored off the quay and birds wheeling over the harbor and the bell.
   function life(s) {
     const t = s.clock / 60
-    // Distant pale skyline across the water south of the harbor.
     if (!lighting.shadow.casting && near(s, home, 400)) for (let i = 0; i < 14; i++) {
       const x = home.x - 260 + i * 40 + 18 * hash(i), h = 26 + 70 * hash(i + 5) + (i === 9 ? 60 : 0)
       box(x, WATER + h / 2, home.n - 620 - 60 * hash(i + 8), 22 + 14 * hash(i + 2), h, 18, 0xa9c4dc)
@@ -587,7 +521,6 @@ export function createScenery(project, corners, box, quad, lighting) {
   function gable(x, y, n, w, d, color) {
     for (const side of [-1, 1]) {
       flat([[x - w / 2, y, n + side * d / 2], [x + w / 2, y, n + side * d / 2], [x + w / 2, y + 2.4, n], [x - w / 2, y + 2.4, n]], color)
-      // Tile strips stepping up the slope, darker toward the eave.
       for (let i = 1; i <= 3; i++) {
         const t = i / 4, yy = y + 2.4 * t, nn = n + side * d / 2 * (1 - t)
         flat([[x - w / 2, yy + 0.06, nn + side * 0.05], [x + w / 2, yy + 0.06, nn + side * 0.05],
@@ -607,8 +540,6 @@ export function createScenery(project, corners, box, quad, lighting) {
       project(corners[0], x, top, -n)
       const [sx, , sz] = corners[0]
       if (sz < -20 || Math.abs(sx) > sz + 30) continue
-      // Irregular islet: noise-radius polygon terraces down to a beach
-      // ring, so village islets read as little islands, not platforms.
       const rim = []
       for (let i = 0; i < 11; i++) {
         const a = yaw + i * Math.PI * 2 / 11
@@ -640,17 +571,14 @@ export function createScenery(project, corners, box, quad, lighting) {
         for (let j = 0; j < 5; j++) box(hx - w / 2 + (j + 0.5) * w / 5, top + 0.28, hn + 2.72,
           w / 5 - 0.12, 0.42, 0.12, tone(0x9a8d8a, 0.85 + 0.12 * hash(k + j)))
         box(hx, top + h / 2 + 0.4, hn, w, h - 0.4, 5, wall)
-        // Wall patches and a baked AO band where wall meets foundation.
         face(hx, top, hn, 0, -w / 2, 0.55, w / 2, 1.05, 2.53, tone(wall, 0.78), 0.55)
         face(hx, top, hn, 0, w / 6, h * 0.45, w / 2 - 0.3, h * 0.45 + 0.8, 2.53, tone(wall, 0.9), 0.6)
         face(hx, top, hn, Math.PI, -w / 2 + 0.3, h * 0.3, -w / 8, h * 0.3 + 0.7, 2.53, tone(wall, 1.06), 0.6)
         gable(hx, top + h + 0.2, hn, w + 0.7, 5.8, [0xc34836, 0x18737b, 0xd9772f][(k + i) % 3])
-        // Chimney with cap and soot band.
         box(hx + w / 3.4, top + h + 1.5, hn, 0.85, 2.4, 0.85, 0xb0a49c)
         box(hx + w / 3.4, top + h + 2.45, hn, 0.95, 0.35, 0.95, 0x4a3f3c)
         box(hx + w / 3.4, top + h + 2.78, hn, 1.15, 0.22, 1.15, 0x8d7b78)
         for (const side of [-1, 1]) {
-          // Door: frame, panel lines, knob, step.
           box(hx, top + 1.25, hn + side * 2.54, 1.34, 2.5, 0.14, 0xfff1d0)
           box(hx, top + 1.18, hn + side * 2.6, 1.05, 2.3, 0.12, 0x20354f)
           face(hx, top, hn, side > 0 ? 0 : Math.PI, -0.03, 0.25, 0.03, 2.2, 2.68, 0x3d6f8f)
@@ -679,11 +607,9 @@ export function createScenery(project, corners, box, quad, lighting) {
       face(x + 6, top, n + 5, k, -0.5, 0.12, 0.5, 0.24, 0.52, 0x6b3d2e)
       box(x + 4.6, top + 0.6, n + 5.2, 0.85, 1.2, 0.85, 0x9c5146)
       for (const h of [0.25, 0.95]) box(x + 4.6, top + h, n + 5.2, 0.93, 0.11, 0.93, 0x20354f)
-      // Washing strung between two posts.
       for (const d of [-6.5, -1.5]) box(x + d, top + 1.3, n + 5.5, 0.14, 2.6, 0.14, 0x20354f)
       box(x - 4, top + 2.5, n + 5.5, 5, 0.06, 0.06, 0x20354f)
       for (let i = 0; i < 3; i++) box(x - 5.5 + i * 1.5, top + 1.9, n + 5.5, 1, 1.1, 0.08, [0xfff1d0, 0xe5556f, 0x4089bc][i])
-      // A jetty and a boat.
       for (let i = 0; i < 5; i++) box(x + 7 + i, WATER + 0.5, n, 0.92, 0.25, 1.6, tone(0x8a5a3a, 0.88 + 0.1 * (i % 2)))
       for (const d of [7, 11]) box(x + d, WATER - 0.4, n, 0.3, 1.6, 0.3, 0x6b3d2e)
       const bh = [0xc34836, 0x18737b, 0xffb426][k % 3]
