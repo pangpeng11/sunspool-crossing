@@ -63,32 +63,8 @@ export function drawCourier(s, project, corners, solid, quad) {
     }
   }
 
-  function saltWake(side) {
-    const spray = Math.abs(s.dive) * 8
-    const speed = Math.min(1, Math.abs(s.speed) / 8)
-    for (let j = 0; j < s.wake.length; j++) {
-      const p = s.wake[s.wake.length - 1 - j], t = j / WAKE_TICKS
-      const curl = Math.sin(4 * t) * spray
-      const spread = 1 + speed * (0.88 * t + 0.45 * curl)
-      const width = speed * (1 - t) * (0.15 + 0.19 * spray)
-      const height = p.y + 0.13 + speed * (0.18 * t + 0.52 * curl * curl)
-      for (let k = 0; k < 4; k++) {
-        const offset = k < 2 ? 2 * k - 1 : k === 2 ? -0.56 : 1.32 + 0.52 * Math.sin(41 * t)
-        const u = side * (spread + width * offset)
-        project(corners[4 + k], p.x + u * p.cos - 0.7 * p.sin,
-          height + (k < 2 ? 0 : 0.024 + (k === 3 ? width : 0)), -p.n + u * p.sin + 0.7 * p.cos)
-      }
-      if (j) {
-        const [a, b, c, d, e, f, g, h] = corners
-        quad(a, b, f, e, 0x248e9d)
-        quad(c, d, h, g, 0xf5ffef)
-        quad(b, d, h, f, 0x7de2d7)
-      }
-      for (let k = 0; k < 4; k++) corners[k].set(corners[k + 4])
-    }
-  }
 
-  for (const side of [-1, 1]) saltWake(side)
+  // No tire/wake trail ribbons: owner removed the trail effect entirely.
   for (const side of [0, -1, 1]) wheel(side)
   part(0, 0.4, -0.7, 2, 0.2, 0.19, 0x233659)
   tilt = 0.29 * s.bank

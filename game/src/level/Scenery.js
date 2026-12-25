@@ -476,8 +476,10 @@ export function createScenery(project, corners, box, quad, lighting) {
       const gx = Math.floor(s.x / 17) + i, gn = Math.floor(s.n / 17) + j, k = gx * 57 + gn
       const x = gx * 17 + 12 * hash(k) + 2.5 * Math.sin(t * 0.6 + k), n = gn * 17 + 12 * hash(k + 0.7)
       if (elevation(x, n) !== null) continue // sea bands never cross the island
-      const w = 3 + 6 * hash(k + 2), y = WATER + 0.04 + 0.05 * hash(k + 4)
-      flat([[x - w, y, n], [x, y, n + 0.7], [x + w, y, n], [x, y, n - 0.1]], k % 2 ? 0x4aa6d6 : 0x0f3d74, 0.55)
+      // No flat blue patches: the sea plane shader carries color, waves
+      // and sparkle. Here only faint foam flecks ride on top.
+      const w = 2 + 4 * hash(k + 2), y = WATER + 0.05 + 0.04 * hash(k + 4)
+      flat([[x - w, y, n], [x, y, n + 0.5], [x + w, y, n], [x, y, n - 0.08]], 0xeafcff, 0.16)
       const glint = Math.sin(t * 2.3 + k * 7)
       if (glint > 0.8) flat([[x + 3 - glint, y + 0.05, n + 4], [x + 3, y + 0.05, n + 4.3], [x + 3 + glint, y + 0.05, n + 4],
         [x + 3, y + 0.05, n + 3.7]], 0xfffbe0)

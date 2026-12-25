@@ -140,7 +140,8 @@ export function createCoast(canvas) {
     varying vec3 worldPos;
     varying float fog, ndl;
     uniform mediump float exposure, flatShade;
-    uniform vec3 fogColor;
+    uniform vec3 fogColor, sunDir, eyePos;
+    uniform float time;
     uniform sampler2D shadowMap;
     uniform mat4 shadowMatrix;
     uniform vec3 shadowParams; // texel size, strength, on/off
@@ -170,16 +171,48 @@ export function createCoast(canvas) {
       float edge = smoothstep(0.5, 0.42, max(abs(coord.x - 0.5), abs(coord.y - 0.5)));
       return (1.0 - lit / 4.0) * shadowParams.y * edge;
     }
+    float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    vec3 waterShade() {
+      // Stylized-realistic sea in the fragment shader, replacing the old
+      // flat saturated blue bands: depth gradient, animated wave normals,
+      // sky reflection by fresnel, sun specular and moving sparkle.
+      vec2 p = worldPos.xz;
+      float t = time;
+      vec2 grad = vec2(
+        cos(p.x * 0.35 + t * 1.1) * 0.35 + cos((p.x + p.y) * 0.13 - t * 0.6) * 0.13,
+        cos(p.y * 0.31 - t * 0.9) * 0.31 + cos((p.x - p.y) * 0.17 + t * 0.5) * 0.17);
+      vec3 n = normalize(vec3(-grad.x * 0.16, 1.0, -grad.y * 0.16));
+      vec3 view = normalize(eyePos - worldPos);
+      float dist = length(eyePos - worldPos);
+      float depthMix = smoothstep(8.0, 150.0, dist);
+      vec3 shallow = vec3(0.008, 0.30, 0.36);
+      vec3 deep = vec3(0.002, 0.055, 0.20);
+      vec3 c = mix(shallow, deep, depthMix);
+      // Broad tonal variation so large areas never read as one flat fill.
+      c *= 0.92 + 0.16 * sin(p.x * 0.045 + sin(p.y * 0.06) * 2.0 + t * 0.15);
+      float fresnel = pow(1.0 - max(dot(view, n), 0.0), 3.0);
+      c = mix(c, vec3(0.22, 0.42, 0.62), 0.08 + 0.42 * fresnel); // sky reflection tint
+      vec3 halfDir = normalize(view + sunDir);
+      float spec = pow(max(dot(n, halfDir), 0.0), 180.0);
+      c += vec3(1.0, 0.9, 0.72) * spec * 1.6; // sun glitter path
+      vec2 cell = floor(p * 2.4 + vec2(t * 0.7, -t * 0.45));
+      float sparkle = step(0.985, hash21(cell)) * (0.5 + 0.5 * sin(t * 5.0 + hash21(cell + 7.0) * 40.0));
+      c += vec3(0.9, 0.97, 1.0) * sparkle * 0.35 * (1.0 - depthMix * 0.6);
+      float crest = smoothstep(0.75, 0.98, sin(p.x * 0.35 + t * 1.1) * sin(p.y * 0.31 - t * 0.9));
+      c = mix(c, vec3(0.75, 0.88, 0.9), crest * 0.12); // faint foam on crests
+      return c;
+    }
     void main() {
       vec3 c = tint.rgb;
       if (flatShade < 0.5) {
+        if (tint.a > 1.5) c = waterShade();
         vec3 coord = (shadowMatrix * vec4(worldPos, 1.0)).xyz;
-        c += sunTint * (ndl > 0.01 ? 1.0 - shadowAt(coord) : 1.0);
+        if (tint.a < 1.5) c += sunTint * (ndl > 0.01 ? 1.0 - shadowAt(coord) : 1.0);
         c = aces(c);
         c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
         c = mix(c, fogColor, fog);
       }
-      gl_FragColor = vec4(c, tint.a);
+      gl_FragColor = vec4(c, tint.a > 1.5 ? 1.0 : tint.a);
     }`)
   // Depth pass: point already holds light-space NDC xy and 0..1 depth,
   // projected on the CPU from the same sun direction. Depth is packed into
@@ -207,6 +240,8 @@ export function createCoast(canvas) {
   const shadowMapLoc = gl.getUniformLocation(program, 'shadowMap')
   const shadowMatrixLoc = gl.getUniformLocation(program, 'shadowMatrix')
   const shadowParamsLoc = gl.getUniformLocation(program, 'shadowParams')
+  const timeLoc = gl.getUniformLocation(program, 'time')
+  const eyeLoc = gl.getUniformLocation(program, 'eyePos')
   gl.clearColor(0.78, 0.88, 0.92, 1)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
   for (const [index, start, count] of [[0, 0, 3], [1, 12, 4], [2, 28, 3], [3, 40, 3]]) {
@@ -303,7 +338,7 @@ export function createCoast(canvas) {
     a[2] * (b[0] * c[1] - b[1] * c[0])
   function quad(a, b, c, d, color, shade = 1, haze = 0, alpha = 1) {
     // Translucent decals, blobs and pools receive shadows but never cast.
-    if (casting && alpha < 0.999) return
+    if (casting && alpha !== 1) return // decals and water (alpha 2) never cast
     if (offset === vertices.length) flush()
     const ux = c[3] - a[3], uy = c[4] - a[4], uz = c[5] - a[5]
     const vx = d[3] - b[3], vy = d[4] - b[4], vz = d[5] - b[5]
@@ -618,7 +653,7 @@ export function createCoast(canvas) {
           // and the island skirt on near-coplanar faces, which aliased
           // into fine vertical moire striping on cliff faces.
           for (let j = 3; j < bands.length; j++) {
-            quad(left[j], left[j + 1], right[j + 1], right[j], bands[j])
+            quad(left[j], left[j + 1], right[j + 1], right[j], bands[j], 1, 0, 2)
           }
           // Surf breathing over the foot of the rock.
           quad(left[3], left[4], right[4], right[3], 0xffffff, 1, 0, 0.3 + 0.25 * Math.sin(clock / 25 + i))
@@ -649,7 +684,7 @@ export function createCoast(canvas) {
         project(corners[1], px, WATER + 0.11, -pn + r * 0.2)
         project(corners[2], px + r, WATER + 0.11, -pn)
         project(corners[3], px, WATER + 0.11, -pn - r * 0.2)
-        quad(corners[0], corners[1], corners[2], corners[3], k === 1 ? 0x96e8ea : 0x297cb1)
+        quad(corners[0], corners[1], corners[2], corners[3], k === 1 ? 0xf4fffc : 0xcfeef2, 1, 0, 0.5)
       }
     }
   }
@@ -868,48 +903,6 @@ export function createCoast(canvas) {
     }
   }
 
-  // Tire tracks: ribbons laid by each actual wheel along its real path,
-  // fading with age. Renderer state only; gameplay never reads them.
-  const trackWheels = [[0, 1.12], [-1, -0.7], [1, -0.7]]
-  const trackPoints = trackWheels.map(() => [])
-  function updateTracks(s) {
-    const riding = !s.parked && !s.fall && Math.abs(s.speed) > 1
-    trackWheels.forEach(([side, z], w) => {
-      const pts = trackPoints[w]
-      if (!riding) { if (pts.length && pts[pts.length - 1]) pts.push(null); return }
-      const sin = Math.sin(s.heading), cos = Math.cos(s.heading)
-      const x = s.x + side * cos + z * sin, n = s.n - side * sin + z * cos
-      const y = elevation(x, n, 0, true, s.spans)
-      if (y === null) { if (pts.length && pts[pts.length - 1]) pts.push(null); return }
-      const last = pts[pts.length - 1]
-      if (last && Math.hypot(x - last.x, n - last.n) < 0.75) return
-      pts.push({ x, n, y, clock: s.clock, drift: !!s.drifting })
-      if (pts.length > 420) pts.splice(0, pts.length - 420)
-    })
-  }
-  function drawTracks(s) {
-    for (const pts of trackPoints) {
-      for (let i = 1; i < pts.length; i++) {
-        const a = pts[i - 1], b = pts[i]
-        if (!a || !b) continue
-        const age = s.clock - b.clock
-        if (age > 1800) continue
-        if (Math.hypot(b.x - s.x, b.n - s.n) > 170) continue
-        const dx = b.x - a.x, dn = b.n - a.n, len = Math.hypot(dx, dn) || 1
-        const half = b.drift ? 0.27 : 0.17
-        const px = -dn / len * half, pn = dx / len * half
-        const alpha = (b.drift ? 0.55 : 0.3) * Math.exp(-age / 900)
-        project(corners[0], a.x - px, a.y + 0.032, -a.n + pn)
-        project(corners[1], a.x + px, a.y + 0.032, -a.n - pn)
-        project(corners[2], b.x + px, b.y + 0.032, -b.n - pn)
-        project(corners[3], b.x - px, b.y + 0.032, -b.n + pn)
-        quad(corners[0], corners[1], corners[2], corners[3], 0x4a3428, 1, 0, alpha)
-        // No tread dashes: at glancing angles they aliased into streaks
-        // over junction aprons. One soft ribbon per wheel reads clean.
-      }
-      while (pts.length && pts[0] && s.clock - pts[0].clock > 1900) pts.shift()
-    }
-  }
   const scenery = createScenery((o, x, y, z) => project(o, x, y, z), corners, box, quad, LOW_POLY_DAY_LIGHTING)
 
   const sky = createClouds((o, x, y, z) => project(o, x, y, z), corners, quad, clouds)
@@ -923,7 +916,15 @@ export function createCoast(canvas) {
   // along the in-game sun direction and moving things update every frame.
   function drawWorld(s) {
     frameS = s
-  if (!casting) { box(0, WATER - 1, 0, 2400, 2, 2400, 0x18508e); scenery.water(s) }
+  if (!casting) {
+    // One water-shaded sea plane (alpha 2 selects waterShade in shader).
+    project(corners[0], s.x - 1200, WATER, -s.n - 1200)
+    project(corners[1], s.x + 1200, WATER, -s.n - 1200)
+    project(corners[2], s.x + 1200, WATER, -s.n + 1200)
+    project(corners[3], s.x - 1200, WATER, -s.n + 1200)
+    quad(corners[0], corners[1], corners[2], corners[3], 0x18508e, 1, 0, 2)
+    scenery.water(s)
+  }
   for (const p of ground) {
     // Solid island: every walkable strip is a full block from its cap at
     // gameplay elevation down below the waterline, never a thin slab
@@ -941,7 +942,7 @@ export function createCoast(canvas) {
   }
   if (!casting) drawShore()
   islandSkirt(s)
-  if (!casting) { whitecaps(s); scenery.land(s); drawJunctions(); updateTracks(s); drawTracks(s) }
+  if (!casting) { whitecaps(s); scenery.land(s); drawJunctions() }
   for (const span of spans) {
     for (const p of span.pads) {
       box(p.x, p.y - 0.05, p.n, p.width, 0.12, p.length, 0xffb426, p.yaw)
@@ -1081,6 +1082,8 @@ export function createCoast(canvas) {
     gl.bindTexture(gl.TEXTURE_2D, shadowTexture)
     gl.uniform1i(shadowMapLoc, 0)
     gl.uniformMatrix4fv(shadowMatrixLoc, false, matrix)
+    gl.uniform1f(timeLoc, s.clock / HZ)
+    gl.uniform3f(eyeLoc, s.x, s.y + s.aim + 2, -s.n)
     gl.uniform3f(shadowParamsLoc,
       1 / shadowCfg.mapSize, shadowCfg.strength, shadowReady ? 1 : 0)
     gl.clearColor(0.78, 0.88, 0.92, 1)
