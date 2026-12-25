@@ -608,11 +608,44 @@ export function createCoast(canvas) {
     return Math.abs(dx * q.cos - dn * q.sin) <= q.width / 2 + grow &&
       Math.abs(dx * q.sin + dn * q.cos) <= q.length / 2 + grow
   }
+  // Varied edge profiles, not one slope everywhere. Each profile is six
+  // [reach fraction, height fraction cap->water, color] rows; a smooth
+  // zone field along the coast picks and blends neighbouring profiles so
+  // transitions ease instead of stepping. Zone overrides keep it logical:
+  // quay wall at the harbor, basalt cliff at Needle, chalk cliff at Bell,
+  // stepped pans at Fans.
+  const edgeProfiles = [
+    // chalk cliff: near vertical strata, narrow foot
+    [[0.03, 0.24, 0xfff3d8], [0.06, 0.48, 0xe8d9b8], [0.09, 0.72, 0xc9805a],
+     [0.14, 0.9, 0xa85a44], [0.34, 1.0, 0x8a5a4a], [0.6, 1.06, 0xf2e3c2]],
+    // stepped terraces: flat treads, short risers
+    [[0.2, 0.2, 0xe8d9b8], [0.23, 0.38, 0xc9805a], [0.46, 0.41, 0xdfc9a0],
+     [0.49, 0.62, 0xa85a44], [0.74, 0.65, 0xc9a06a], [1.0, 0.98, 0xf2e3c2]],
+    // boulder shore: broken grey-brown slope, rocks in the surf
+    [[0.24, 0.28, 0x9a8a7a], [0.44, 0.52, 0x7a6a62], [0.64, 0.68, 0x8a7a6e],
+     [0.86, 0.86, 0x6b5a52], [1.08, 1.0, 0x7d6a5c], [1.34, 1.05, 0xa08a72]],
+    // sandy beach shelf: long gentle run into the water
+    [[0.3, 0.16, 0xf7e7c2], [0.62, 0.36, 0xf2dcb2], [0.98, 0.56, 0xeed3a2],
+     [1.34, 0.76, 0xe8c892], [1.7, 0.93, 0xdfbc82], [2.05, 1.01, 0xf2e3c2]],
+    // grassy bank: green top easing to earth at the waterline
+    [[0.26, 0.22, 0x7fae5e], [0.52, 0.42, 0x6d9d54], [0.8, 0.62, 0x8a9a58],
+     [1.06, 0.8, 0xa88a5c], [1.3, 0.94, 0xc2a06e], [1.56, 1.02, 0xe6d2a8]],
+    // harbor quay: vertical stone wall, coping, pilings in the water
+    [[0.04, 0.28, 0xb8b0a0], [0.06, 0.52, 0x9a9484], [0.08, 0.76, 0x8a8474],
+     [0.11, 0.95, 0x6e6a5e], [0.38, 1.0, 0x5e5a4e], [0.64, 1.05, 0x8a8474]]
+  ]
+  function edgeProfileAt(x, n) {
+    // Overrides first: the profile must fit what the place is.
+    if (Math.hypot(x - home.x, n - home.n) < 120) return 5
+    if (Math.hypot(x - needle.x, n - needle.n) < 110) return 0
+    if (Math.hypot(x - bell.x, n - bell.n) < 110) return 0
+    if (Math.hypot(x - fans.x, n - fans.n) < 110) return 1
+    // Elsewhere a slow field walks the coast through cliff, terrace,
+    // boulder, beach and bank in long stretches.
+    const field = 2.5 + 2.5 * Math.sin(x * 0.0062 + n * 0.0048 + Math.sin(x * 0.0021 - n * 0.0027) * 2.4)
+    return Math.min(4.999, Math.max(0, field))
+  }
   function islandSkirt(s) {
-    const bands = [
-      // [reach fraction, height fraction cap->water, color]
-      [0.36, 0.32, 0xe8d9b8], [0.64, 0.6, 0xc9805a], [0.9, 0.87, 0xa85a44], [1.14, 1.03, 0xf2e3c2]
-    ]
     for (const p of ground) {
       if (p.kind === 'stairs') continue
       if (Math.hypot(p.x - s.x, p.n - s.n) > p.length / 2 + 230) continue
@@ -631,26 +664,68 @@ export function createCoast(canvas) {
           // Smooth continuous noise: neighbouring samples agree, so the
           // coast undulates instead of sawtoothing into shards.
           const wobble = 0.5 + 0.5 * Math.sin(ex * 0.037 + en * 0.029 + Math.sin(ex * 0.011 - en * 0.013) * 2.2)
-          const reach = 4 + 7.5 * wobble + 1.6 * Math.sin(ex * 0.09 - en * 0.07)
+          const reach = 3.6 + 6.4 * wobble + 1.4 * Math.sin(ex * 0.09 - en * 0.07)
+          // Blend the two nearest profiles; overrides are whole numbers,
+          // so they arrive unblended and the field eases between types.
+          const pick = edgeProfileAt(ex, en)
+          const lo = Math.floor(pick), hi = Math.min(5, lo + 1)
+          const mixT = pick - lo, ease = mixT * mixT * (3 - 2 * mixT)
+          const profA = edgeProfiles[lo], profB = edgeProfiles[hi]
           const rows = [[ex, ey - 0.04, en]]
-          for (const [rf, hf] of bands) {
+          const colors = []
+          for (let j = 0; j < 6; j++) {
+            const rf = profA[j][0] + (profB[j][0] - profA[j][0]) * ease
+            const hf = profA[j][1] + (profB[j][1] - profA[j][1]) * ease
             rows.push([ex + ox * reach * rf, ey + (WATER - ey) * hf, en + on * reach * rf])
+            colors.push(ease < 0.5 ? profA[j][2] : profB[j][2])
           }
+          const kind = ease < 0.5 ? lo : hi
           const tip = rows[rows.length - 1]
           const blocked = ground.some(q => q !== p && insideStrip(q, tip[0], tip[2], 1))
           if (prev && !blocked && !prev.blocked) {
-            const tonePick = 0.5 + 0.5 * Math.sin(ex * 0.017 + en * 0.023)
-            for (let j = 0; j < bands.length; j++) {
-              const color = j === 1 && tonePick > 0.72 ? 0x9c5146 : bands[j][2]
+            for (let j = 0; j < 6; j++) {
               const a = prev.rows[j], b = prev.rows[j + 1], c = rows[j + 1], d = rows[j]
               project(corners[0], a[0], a[1], -a[2])
               project(corners[1], b[0], b[1], -b[2])
               project(corners[2], c[0], c[1], -c[2])
               project(corners[3], d[0], d[1], -d[2])
-              quad(corners[0], corners[1], corners[2], corners[3], color)
+              quad(corners[0], corners[1], corners[2], corners[3], colors[j])
             }
-            // Rock outcrop on some headlands, half in the surf.
-            if (wobble > 0.86 && i % 3 === 0 && Math.hypot(ex - s.x, en - s.n) < 190) {
+            const near = Math.hypot(ex - s.x, en - s.n) < 190
+            const seed = hash2(Math.round(ex / 6), Math.round(en / 6))
+            if (near && kind === 5 && i % 2 === 0) {
+              // Quay: coping stones on the lip, wooden pilings in the water.
+              box(ex + ox * 0.5, ey - 0.18, en + on * 0.5, 2.6, 0.36, 1.1, 0xd8d0bc, Math.atan2(ox, on))
+              const px = ex + ox * (reach * 0.42), pn = en + on * (reach * 0.42)
+              box(px, (ey + WATER) / 2 - 0.6, pn, 0.42, ey - WATER + 1.6, 0.42, 0x5e4632)
+              box(px, WATER + 0.55, pn, 0.55, 0.3, 0.55, 0x7a5c3e)
+            } else if (near && kind === 2 && i % 2 === 0) {
+              // Boulder shore: clustered rocks, some with tide pools between.
+              const rx = ex + ox * reach * (0.7 + 0.4 * seed), rn = en + on * reach * (0.7 + 0.4 * seed)
+              const size = 1.4 + 2.4 * seed
+              box(rx, WATER + size * 0.2, rn, size * 1.5, size, size * 1.15, 0x6b5a52, seed * 6)
+              box(rx + size * 0.75, WATER + size * 0.1, rn + size * 0.4, size * 0.85, size * 0.6, size * 0.7, 0x8a7a6e, seed * 9)
+              if (seed > 0.62) box(rx - size * 0.9, WATER + 0.09, rn - size * 0.5, size * 1.3, 0.1, size, 0x3dbbce, seed * 4)
+            } else if (near && kind === 0 && seed > 0.9 && i % 4 === 0) {
+              // Cave notch in the cliff: dark recess under a rock lintel.
+              const cx = ex + ox * reach * 0.1, cn = en + on * reach * 0.1
+              const yaw = Math.atan2(ox, on)
+              box(cx, WATER + 1.7, cn, 3.4, 3.6, 1.2, 0x2e2430, yaw)
+              box(cx + ox * 0.7, WATER + 3.9, cn + on * 0.7, 4.4, 1.1, 2.2, 0xc9805a, yaw)
+              box(cx + ox * 1.6, WATER + 0.3, cn + on * 1.6, 2.6, 0.9, 1.8, 0x8a5a4a, yaw + 0.4)
+            } else if (near && kind === 4 && i % 2 === 0) {
+              // Grassy bank: tufts and a worn dirt patch above the waterline.
+              const gx = ex + ox * reach * 0.45, gn = en + on * reach * 0.45
+              const gy = ey + (WATER - ey) * 0.5
+              box(gx, gy + 0.35, gn, 0.9, 0.8, 0.9, 0x5a9d68, seed * 6)
+              box(gx + 0.8, gy + 0.22, gn + 0.5, 0.6, 0.55, 0.6, 0x7fae5e, seed * 9)
+            } else if (near && kind === 3 && seed > 0.78 && i % 3 === 0) {
+              // Beach: a tide pool and scattered shells stones on the shelf.
+              const tx = ex + ox * reach * 1.15, tn = en + on * reach * 1.15
+              box(tx, WATER + 0.08, tn, 3.2, 0.1, 2.2, 0x5ae1cc, seed * 5)
+              box(tx + 2.2, WATER + 0.18, tn + 1.1, 0.7, 0.4, 0.6, 0xfff3d8, seed * 8)
+            } else if (wobble > 0.88 && i % 3 === 0 && near) {
+              // Rock outcrop on some headlands, half in the surf.
               const rx = ex + ox * reach * 0.95, rn = en + on * reach * 0.95
               const size = 1.6 + 2.6 * hash2(rx, rn)
               box(rx, WATER + size * 0.22, rn, size * 1.5, size, size * 1.15, 0x6b4a52, wobble * 6)
