@@ -3,7 +3,9 @@ import { ground, home, loft, tethers } from '../level/Atlas.js'
 
 export function orbit(s, dx, dy) {
   if (!dx && !dy) return
-  s.lookTicks = HZ / 5
+  // Full 360 orbit while riding: yaw is unbounded and the follow only
+  // eases back after a long hands-off stretch, never fighting the drag.
+  s.lookTicks = s.parked ? HZ / 5 : HZ * 4
   s.yaw += dx * CAMERA.drag
   s.pitch = Math.max(CAMERA.min, Math.min(CAMERA.max, s.pitch + dy * CAMERA.drag))
   // Mouse movement can draw a frame before the next simulation tick.
@@ -21,17 +23,19 @@ function recenter(s, dragging) {
   // Keep the last view at a stop. A tap on the brake shouldn't spin the camera.
   if (s.parked || s.speed > 0) s.reverseView = false
   else if (s.speed < -TRIKE.reverse / 2) s.reverseView = true
-  if (dragging) s.lookTicks = HZ / 5
+  if (dragging) s.lookTicks = s.parked ? HZ / 5 : HZ * 4
   if (s.lookTicks) {
     s.lookTicks--
     return
   }
-  s.pitch += (CAMERA.pitch - s.pitch) * 0.055
+  s.pitch += (CAMERA.pitch - s.pitch) * (s.parked ? 0.055 : 0.012)
   // On foot yaw steers the courier. Following a strafe would turn it into a circle.
   if (s.parked) return
   const turn = s.heading + (s.reverseView ? Math.PI : 0) - s.yaw
   const delta = Math.atan2(Math.sin(turn), Math.cos(turn))
-  s.yaw += Math.max(-0.055, Math.min(0.055, delta * 0.08))
+  // Gentle return only, and only at speed: a parked or slow trike keeps
+  // whatever orbit the player chose, all the way around.
+  if (Math.abs(s.speed) > 3) s.yaw += Math.max(-0.012, Math.min(0.012, delta * 0.018))
 }
 
 function ease(t) {
@@ -43,7 +47,7 @@ function tilt(s) {
   let pitch = s.pitch
   if (!s.parked && s.panels) {
     const side = Math.sin(s.yaw - s.heading)
-    pitch = Math.max(pitch, 0.77 * (s.panels === 2 ? Math.abs(side) : side))
+    pitch = Math.max(pitch, 0.5 * (s.panels === 2 ? Math.abs(side) : side))
   }
   // On foot the eye can pass as close as the wingtip. Lift over the sail
   // instead of collapsing the boom into the courier after dismount.

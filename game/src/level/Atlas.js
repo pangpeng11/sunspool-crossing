@@ -25,6 +25,9 @@ const coast = [home, ...cuts[0], bell, ...cuts[1], needle, ...cuts[2], fans, dow
 const bends = [downhill, ...cuts.map(cut => cut[1])]
 const setback = 30
 export const ROAD_WIDTH = 12
+// Every place road strips meet: one apron is drawn here so the surface reads
+// as a single connected junction instead of overlapping strip ends.
+export const junctions = [...new Map([...coast, mill].map(p => [p.x + ',' + p.n, p])).values()]
 export const ground = []
 
 function strip(center, width, length, kind, yaw = 0, grade = 0) {

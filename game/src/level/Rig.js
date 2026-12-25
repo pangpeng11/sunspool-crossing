@@ -140,12 +140,13 @@ export function drawCourier(s, project, corners, solid, quad) {
   cos = Math.cos(s.heading)
   floor = base
   const riding = !s.parked
-  const walking = !riding && s.speed > 0
+  const walking = !riding && (s.gait ?? (s.speed > 0 ? 1 : 0)) > 0.02
+  const gait = riding ? 1 : (s.gait ?? 1)
   const stride = Math.sin(s.stride * 2 * Math.PI)
-  const hip = riding ? 0.93 : 0.71 + 0.065 * Math.abs(stride)
+  const hip = riding ? 0.93 : 0.71 + 0.065 * gait * Math.abs(stride)
   const shoulder = hip + (riding ? 0.72 - 0.09 * wind : 0.62)
-  const reach = riding ? 0.14 + 0.19 * wind : s.speed * 0.018
-  const lean = 0.54 * s.bank
+  const reach = riding ? 0.14 + 0.19 * wind : gait * 0.14
+  const lean = 0.54 * s.bank + (s.fall && !s.splash ? Math.max(-0.35, Math.min(0.35, -(s.fallVy || 0) * 0.03)) : 0)
   const scarlet = 0xfe3922
 
   const pedal = s.roll * 0.92
@@ -154,11 +155,11 @@ export function drawCourier(s, project, corners, solid, quad) {
     const lift = Math.max(0, (step - 0.34) / 0.66)
     // During stance the boot moves back exactly as far as the hip advances.
     const reachBack = 0.17 - step + lift * lift * (3 - 2 * lift)
-    const foot = riding ? 0.28 + side * 0.15 * Math.sin(pedal) : walking ? reachBack * strideLength(s.speed) : 0
+    const foot = riding ? 0.28 + side * 0.15 * Math.sin(pedal) : walking ? gait * reachBack * strideLength(Math.max(s.speed, 1)) : 0
     const leg = side * (riding ? 0.44 : 0.17)
     const ground = riding ? 0 : elevation(s.x + leg * cos + foot * sin, s.n - leg * sin + foot * cos, 0, false, s.spans)
     const ankle = riding ? 0.31 + side * 0.15 * Math.cos(pedal)
-      : (ground ?? s.y) - s.y + 0.04 + (walking ? 0.26 * Math.sin(Math.PI * lift) : 0)
+      : (ground ?? s.y) - s.y + 0.04 + (walking ? gait * 0.26 * Math.sin(Math.PI * lift) : 0)
     const knee = riding ? foot * 0.55 + 0.33 : foot / 2 + 0.06 + ankle * 0.47
     const bend = riding ? 0.82 + ankle * 0.48 : (ankle + hip) / 2 + 0.06
     part(leg, ankle, foot + 0.055, 0.24, 0.18, 0.39, 0x18243e, 0, -0.04, 0.87)

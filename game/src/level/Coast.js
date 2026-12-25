@@ -4,13 +4,13 @@ import { rayPose } from '../gameplay/Rays.js'
 import { tethers } from './Atlas.js'
 import { drawFlock } from './Flock.js'
 import { follow } from '../systems/Camera.js'
-import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH } from './Atlas.js'
+import { ground, spans, home, bell, needle, fans, mill, loft, ROAD_WIDTH, junctions } from './Atlas.js'
 import { drawCourier } from './Rig.js'
 
 // Permanent daylight. Positions and directions are [x, y, z] with north at -z.
 export const LOW_POLY_DAY_LIGHTING = {
   exposure: 1,
-  key: { color: 0xfff1d6, intensity: 2.2, from: [30, 50, 25] },
+  key: { color: 0xfff1d6, intensity: 2.2, from: [36, 16, 30] }, // SE, ~19 deg up: disc and rays stay in frame
   hemisphere: { sky: 0x8ecae6, ground: 0x6b5b4b, intensity: 1.1 },
   rim: { color: 0xe0f2fe, intensity: 0.65, from: [-25, 20, -30] },
   // maxFog below 1 keeps the Bell and Needle readable past `far`.
@@ -565,6 +565,32 @@ export function createCoast(canvas) {
     }
   }
 
+  function drawJunctions() {
+    // Connected junctions: one apron per meeting point, drawn over the
+    // strip ends at a single height, so crossings read as one continuous
+    // road surface instead of overlapping patches fighting for depth.
+    for (const j of junctions) {
+      for (const [radius, lift, color] of [[ROAD_WIDTH / 2 + 1.6, 0.05, 0x984d3d],
+        [ROAD_WIDTH / 2 + 0.7, 0.065, 0xffefd2], [ROAD_WIDTH / 2 - 1.6, 0.075, 0xf7e3bc]]) {
+        for (let i = 0; i < 12; i++) {
+          const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
+          project(corners[0], j.x, j.y + lift, -j.n)
+          project(corners[1], j.x + radius * Math.cos(a), j.y + lift, -j.n + radius * Math.sin(a))
+          project(corners[2], j.x + radius * Math.cos(b), j.y + lift, -j.n + radius * Math.sin(b))
+          quad(corners[0], corners[1], corners[2], corners[2], color)
+        }
+      }
+      // Painted ring stitching the apron to the strips it joins.
+      for (let i = 0; i < 12; i += 2) {
+        const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6, r = ROAD_WIDTH / 2 - 0.6
+        project(corners[0], j.x + r * Math.cos(a), j.y + 0.085, -j.n + r * Math.sin(a))
+        project(corners[1], j.x + (r + 0.35) * Math.cos(a), j.y + 0.085, -j.n + (r + 0.35) * Math.sin(a))
+        project(corners[2], j.x + (r + 0.35) * Math.cos(b), j.y + 0.085, -j.n + (r + 0.35) * Math.sin(b))
+        project(corners[3], j.x + r * Math.cos(b), j.y + 0.085, -j.n + r * Math.sin(b))
+        quad(corners[0], corners[1], corners[2], corners[3], 0x18737b, 1, 0, 0.5)
+      }
+    }
+  }
   const scenery = createScenery((o, x, y, z) => project(o, x, y, z), corners, box, quad, LOW_POLY_DAY_LIGHTING)
 
   const sky = createClouds((o, x, y, z) => project(o, x, y, z), corners, quad, clouds)
@@ -611,6 +637,7 @@ export function createCoast(canvas) {
     drawShore()
     whitecaps(s)
     scenery.land(s)
+    drawJunctions()
     for (const span of spans) {
       for (const p of span.pads) {
         box(p.x, p.y, p.n, p.width, 0.14, p.length, 0xffb426, p.yaw)
@@ -654,8 +681,32 @@ export function createCoast(canvas) {
     scenery.village(s)
     scenery.dressing(s)
     scenery.life(s)
+    // Splash: expanding foam rings and ballistic droplets where the fall
+    // hit the water, sized by impact speed.
+    if (s.splash) {
+      const t = s.splash / 60, power = Math.min(1.6, (s.splashSpeed || 6) / 8)
+      for (const [r, alpha] of [[1 + t * 7 * power, 0.55 * Math.exp(-t * 2.2)],
+        [0.6 + t * 4 * power, 0.7 * Math.exp(-t * 2.8)]]) {
+        for (let i = 0; i < 12; i++) {
+          const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
+          project(corners[0], s.x + r * Math.cos(a), WATER + 0.07, -s.n + r * Math.sin(a))
+          project(corners[1], s.x + (r + 0.4) * Math.cos(a), WATER + 0.07, -s.n + (r + 0.4) * Math.sin(a))
+          project(corners[2], s.x + (r + 0.4) * Math.cos(b), WATER + 0.07, -s.n + (r + 0.4) * Math.sin(b))
+          project(corners[3], s.x + r * Math.cos(b), WATER + 0.07, -s.n + r * Math.sin(b))
+          quad(corners[0], corners[1], corners[2], corners[3], 0xf5ffef, 1, 0, Math.max(0, alpha))
+        }
+      }
+      for (let i = 0; i < 26; i++) {
+        const angle = i * 2.4, speed = (1.5 + (i % 5)) * power
+        const up = (5 + (i % 7)) * power
+        const h = up * t - 4.9 * t * t
+        if (h < 0) continue
+        box(s.x + Math.cos(angle) * speed * t, WATER + h, s.n + Math.sin(angle) * speed * t,
+          0.16, 0.3, 0.16, i % 3 ? 0xeafcff : 0x9fe3ea)
+      }
+    }
     const rig = s.parked ?? s
-    scenery.shadow(rig.x, rig.y, rig.n, 1.7)
+    scenery.shadow(rig.x, s.fall ? WATER : rig.y, rig.n, 1.7)
     if (s.parked) scenery.shadow(s.x, s.y, s.n, 0.7)
     for (const post of tethers) {
       const ray = rayPose(s, post)
@@ -666,5 +717,12 @@ export function createCoast(canvas) {
     drawFlock(s, project, corners, box, quad)
     drawCourier(s, project, corners, solid, quad)
     flush()
+    gl.uniform1f(flatShade, 1)
+    gl.depthMask(false)
+    gl.disable(gl.DEPTH_TEST)
+    scenery.sunrays(s)
+    flush()
+    gl.enable(gl.DEPTH_TEST)
+    gl.depthMask(true)
   }
 }

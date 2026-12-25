@@ -71,6 +71,28 @@ export function start(canvas, status, progress) {
   const input = readControls(canvas)
   const { held } = input
   let s = newRun(), previous = performance.now(), ticks = 0
+  // Render interpolation: simulation is fixed 60 Hz, displays are not.
+  // Drawing the raw state judders; draw between the last two states.
+  let before = null
+  const angle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k
+  function renderState(alpha) {
+    if (!before || alpha >= 1) return s
+    const r = { ...s }
+    for (const key of ['x', 'n', 'y', 'pitch', 'speed', 'walkSpeed', 'gait', 'bank', 'dive',
+      'steer', 'roll', 'corner', 'sway', 'boom', 'aim', 'clock']) {
+      if (typeof before[key] === 'number' && typeof s[key] === 'number') {
+        r[key] = before[key] + (s[key] - before[key]) * alpha
+      }
+    }
+    r.heading = angle(before.heading, s.heading, alpha)
+    r.yaw = angle(before.yaw, s.yaw, alpha)
+    const strideDelta = ((s.stride - before.stride + 1.5) % 1) - 0.5
+    r.stride = (before.stride + strideDelta * alpha + 1) % 1
+    if (before.fallY !== null && s.fallY !== null && before.fallY !== undefined) {
+      r.fallY = before.fallY + (s.fallY - before.fallY) * alpha
+    }
+    return r
+  }
   const chart = createChart(document.getElementById('chart'), pin => {
     if (s.phase === 'map') s.pin = pin
   })
@@ -93,6 +115,7 @@ export function start(canvas, status, progress) {
       const count = Math.min(MAX_STEPS, Math.floor(ticks + 1e-9))
       ticks = Math.max(0, ticks - count)
       for (let i = 0; i < count && s.phase === 'play'; i++) {
+        if (i === count - 1) before = { ...s }
         if (s.fall) input.clear()
         s.clock++
         travel(s, held.has('KeyD') - held.has('KeyA'), held.has('KeyW') - held.has('KeyS'),
@@ -115,7 +138,7 @@ export function start(canvas, status, progress) {
     if (status.textContent !== text) status.textContent = text
     const score = progressText(s)
     if (progress.textContent !== score) progress.textContent = score
-    draw(s)
+    draw(renderState(Math.min(1, ticks)))
     requestAnimationFrame(frame)
   }
   frame(previous)

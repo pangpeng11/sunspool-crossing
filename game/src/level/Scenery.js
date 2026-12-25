@@ -1,7 +1,8 @@
 import { WATER } from '../core/Constants.js'
-import { ground, spans, home, needle, fans, mill, bell, loft, tethers, ROAD_WIDTH } from './Atlas.js'
+import { ground, spans, home, needle, fans, mill, bell, loft, tethers, ROAD_WIDTH, junctions } from './Atlas.js'
 
-const SUN = 0.9 // bearing of the drawn disc, matching the key light
+// Sun disc, key light, shadows and rays all derive from lighting.key.from,
+// so the visible sun is the actual light source, not a static decoration.
 const hash = k => { const v = Math.sin(k * 91.7) * 43758.5; return v - Math.floor(v) }
 const clear = (x, n) => [home, loft, ...tethers, ...spans.flatMap(s => s.pads)]
   .every(p => Math.hypot(x - p.x, n - p.n) > 9)
@@ -152,7 +153,10 @@ export function createScenery(project, corners, box, quad, lighting) {
         paint([p, at(i), at(i + 1), at(i + 2)], color, alpha)
       }
     }
-    const sun = far(SUN, 900)
+    const [kx, ky, kz] = lighting.key.from
+    const bearing = Math.atan2(kx, -kz)
+    const elevation = Math.atan2(ky, Math.hypot(kx, kz))
+    const sun = far(bearing, 4000 * Math.tan(elevation))
     if (sun) for (const [r, a] of [[0.16, 0.18], [0.09, 0.35], [0.055, 1]]) blob(sun, r, r * 1.7, 0xfff0b8, a)
     // Screen-print cloud bands: long flat cream and pale-blue strata.
     for (let i = 0; i < 6; i++) {
@@ -187,9 +191,11 @@ export function createScenery(project, corners, box, quad, lighting) {
       if (p.kind !== 'road' || !near(s, p, 120 + p.length / 2)) continue
       const at = (u, v) => [p.x + u * p.cos + v * p.sin, p.y + 0.06 + v * p.grade, p.n - u * p.sin + v * p.cos]
       const strip = (u, w, a, b, color, alpha) => flat([at(u - w, a), at(u + w, a), at(u + w, b), at(u - w, b)], color, alpha)
-      for (const side of [-1, 1]) strip(side * (ROAD_WIDTH / 2 - 1.1), 0.07, -p.length / 2, p.length / 2, 0x18737b, 0.45)
-      for (let v = -p.length / 2 + 1; v < p.length / 2; v += 2.4) {
+      for (const side of [-1, 1]) strip(side * (ROAD_WIDTH / 2 - 1.1), 0.07, -p.length / 2 + 7, p.length / 2 - 7, 0x18737b, 0.45)
+      for (let v = -p.length / 2 + 8; v < p.length / 2 - 8; v += 2.4) {
         const [x, , n] = at(0, v)
+        // Decals stop before crossings; the junction apron owns that ground.
+        if (junctions.some(j => Math.hypot(x - j.x, n - j.n) < ROAD_WIDTH / 2 + 3)) continue
         if (Math.hypot(x - s.x, n - s.n) > 70) continue
         if (Math.hypot(x - home.x, n - home.n) < 90) strip(0, ROAD_WIDTH / 2 - 1.3, v, v + 0.12, 0x8a4a35, 0.55)
         else for (let c = -2; c <= 2; c++) strip(c * 1.8 + hash(v + c), 0.45, v, v + 0.7, 0xb9764f, 0.2)
@@ -505,5 +511,41 @@ export function createScenery(project, corners, box, quad, lighting) {
     }
   }
 
-  return { sky, shadow, land, water, life, dressing, village }
+  // God-ray shafts radiating from the sun disc itself, screen space,
+  // drawn over the world at low alpha. Direction follows the key light
+  // azimuth/elevation, so rays, disc, shading and shadows all agree.
+  function sunrays(s) {
+    const [kx, ky, kz] = lighting.key.from
+    const bearing = Math.atan2(kx, -kz)
+    const elevation = Math.atan2(ky, Math.hypot(kx, kz))
+    project(corners[7], s.x + 4000 * Math.sin(bearing), 4000 * Math.tan(elevation),
+      -s.n - 4000 * Math.cos(bearing))
+    const [x, y, z] = corners[7]
+    if (z <= 0) return
+    const sun = [x / z, y / z]
+    if (Math.abs(sun[0]) > 1.6 || sun[1] < -0.4 || sun[1] > 2.2) return
+    const paint = (points, color, alpha) => {
+      points.forEach(([px, py], i) => corners[i].set([px, py, 1]))
+      quad(corners[0], corners[1], corners[2], corners[3], color, 1, 0, alpha)
+    }
+    for (let i = 0; i < 9; i++) {
+      const angle = -Math.PI / 2 + (i - 4) * 0.24 + 0.03 * Math.sin(s.clock / 90 + i)
+      const length = 1.5 + 0.5 * hash(i + 7)
+      const width = 0.035 + 0.05 * hash(i + 2)
+      const dx = Math.cos(angle), dy = Math.sin(angle) * 1.7
+      const px = -dy * width, py = dx * width
+      const alpha = 0.05 + 0.045 * hash(i + 5) + 0.018 * Math.sin(s.clock / 45 + i * 2)
+      paint([[sun[0] + px, sun[1] + py], [sun[0] - px, sun[1] - py],
+        [sun[0] + dx * length, sun[1] + dy * length],
+        [sun[0] + dx * length, sun[1] + dy * length]], 0xffe9b0, Math.max(0.01, alpha))
+    }
+    // Warm core glow around the disc.
+    for (let i = 0; i < 12; i += 2) {
+      const at = j => [sun[0] + 0.34 * Math.cos(j * Math.PI / 6),
+        sun[1] + 0.58 * Math.sin(j * Math.PI / 6)]
+      paint([sun, at(i), at(i + 1), at(i + 2)], 0xffedb5, 0.1)
+    }
+  }
+
+  return { sky, sunrays, shadow, land, water, life, dressing, village }
 }
