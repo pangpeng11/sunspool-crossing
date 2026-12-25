@@ -104,14 +104,25 @@ export function createScenery(project, corners, box, quad, lighting) {
     const at = i => [x + rx * Math.cos(i * Math.PI / 4), y, n + rn * Math.sin(i * Math.PI / 4)]
     for (let i = 0; i < 8; i += 2) flat([[x, y, n], at(i), at(i + 1), at(i + 2)], color, alpha)
   }
-  // Two soft discs, thrown away from the key light further for taller things.
+  // Fallback only, when the shadow-map framebuffer is unavailable: a soft
+  // ellipse stretched along the sun azimuth, length growing with height.
+  // With the map live this is a no-op; real shadows replace the blobs.
   const [kx, ky, kz] = lighting.key.from
   function shadow(x, y, n, r, height = 0) {
+    if (lighting.shadow.map !== false) return
     const { color, alpha } = lighting.shadow
-    const reach = Math.min(height, 14) * 0.5
-    const cx = x - reach * kx / ky, cn = n + reach * kz / ky
-    disc(cx, y + 0.055, cn, r * 1.25, r * 1.25, color, alpha * 0.6)
-    disc(cx, y + 0.07, cn, r * 0.8, r * 0.8, color, alpha)
+    const az = Math.hypot(kx, kz) || 1
+    const dx = -kx / az, dn = kz / az // shadow direction in plan, away from the sun
+    const length = r + Math.min(height, 16) * az / ky * 0.55
+    const cx = x + dx * (length - r) / 2, cn = n + dn * (length - r) / 2
+    for (const [scale, a] of [[1.25, alpha * 0.6], [0.8, alpha]]) {
+      const at = i => {
+        const t = i * Math.PI / 4
+        const along = Math.cos(t) * length * scale, across = Math.sin(t) * r * scale
+        return [cx + dx * along - dn * across, y + 0.06, cn + dn * along + dx * across]
+      }
+      for (let i = 0; i < 8; i += 2) flat([[cx, y + 0.06, cn], at(i), at(i + 1), at(i + 2)], color, a)
+    }
   }
 
   // Detailing kit (low-poly research: silhouette, secondary forms, one-segment
@@ -238,7 +249,7 @@ export function createScenery(project, corners, box, quad, lighting) {
   // at random: the zone decides what may stand there.
   function dressing(s) {
     for (const { x, y, n, k, yaw, road } of props) {
-      if (!near(s, { x, n }, 150)) continue
+      if (!near(s, { x, n }, lighting.shadow.casting ? 100 : 150)) continue
       const harbor = Math.hypot(x - home.x, n - home.n) < 130
       const works = Math.hypot(x - mill.x, n - mill.n) < 90 || Math.hypot(x - fans.x, n - fans.n) < 90
       // Every filler speaks sail-courier coastal village: spools, sailcloth
@@ -477,13 +488,13 @@ export function createScenery(project, corners, box, quad, lighting) {
   function life(s) {
     const t = s.clock / 60
     // Distant pale skyline across the water south of the harbor.
-    if (near(s, home, 400)) for (let i = 0; i < 14; i++) {
+    if (!lighting.shadow.casting && near(s, home, 400)) for (let i = 0; i < 14; i++) {
       const x = home.x - 260 + i * 40 + 18 * hash(i), h = 26 + 70 * hash(i + 5) + (i === 9 ? 60 : 0)
       box(x, WATER + h / 2, home.n - 620 - 60 * hash(i + 8), 22 + 14 * hash(i + 2), h, 18, 0xa9c4dc)
     }
     for (let i = 0; i < 6; i++) {
       const x = home.x + (i % 2 ? 1 : -1) * (44 + i * 9), n = home.n - 55 - (i % 3) * 11
-      if (!near(s, { x, n }, 220)) continue
+      if (!near(s, { x, n }, lighting.shadow.casting ? 105 : 220)) continue
       const y = WATER + 0.5 + 0.15 * Math.sin(t * 1.4 + i)
       const hull = [0xc34836, 0x18737b, 0xffb426][i % 3], a = i * 0.5
       box(x, y - 0.25, n, 2.2, 0.5, 6.2, tone(hull, 0.72), a) // keel band below waterline
@@ -529,7 +540,7 @@ export function createScenery(project, corners, box, quad, lighting) {
 
   function village(s) {
     for (const { x, n, k, yaw, top } of islets) {
-      if (!near(s, { x, n }, 270)) continue
+      if (!near(s, { x, n }, lighting.shadow.casting ? 115 : 270)) continue
       project(corners[0], x, top, -n)
       const [sx, , sz] = corners[0]
       if (sz < -20 || Math.abs(sx) > sz + 30) continue

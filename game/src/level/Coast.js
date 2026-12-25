@@ -15,8 +15,9 @@ export const LOW_POLY_DAY_LIGHTING = {
   rim: { color: 0xe0f2fe, intensity: 0.65, from: [-25, 20, -30] },
   // maxFog below 1 keeps the Bell and Needle readable past `far`.
   fog: { color: 0xcfe9f7, near: 45, far: 160, maxFog: 0.55 },
-  // Soft blobs stand in for shadow maps.
-  shadow: { color: 0x23285a, alpha: 0.2 }
+  // Real directional shadow map from key.from; color/alpha only feed the
+  // projected-blob fallback if the framebuffer is unavailable.
+  shadow: { color: 0x23285a, alpha: 0.2, mapSize: 1024, radius: 85, strength: 0.85 }
 }
 
 const rgb = c => [(c >> 16) / 255, (c >> 8 & 255) / 255, (c & 255) / 255]
@@ -82,84 +83,202 @@ function shoreline() {
 export function createCoast(canvas) {
   const gl = canvas.getContext('webgl', { alpha: false })
   if (!gl) throw Error('WebGL is unavailable.')
-  const program = gl.createProgram()
-  function attach(type, source) {
-    const shader = gl.createShader(type)
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
-    gl.attachShader(program, shader)
-    gl.deleteShader(shader)
+  function buildProgram(vertexSource, fragmentSource) {
+    const program = gl.createProgram()
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+      const shader = gl.createShader(type)
+      gl.shaderSource(shader, source)
+      gl.compileShader(shader)
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader))
+      gl.attachShader(program, shader)
+      gl.deleteShader(shader)
+    }
+    // Fixed locations so both programs share one interleaved buffer layout.
+    for (const [index, name] of [[0, 'point'], [1, 'color'], [2, 'normal'], [3, 'world']]) {
+      gl.bindAttribLocation(program, index, name)
+    }
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+    return program
   }
-  // Flat facets: one normal per face, lit per vertex. flatShade skips light and fog for the sky.
-  attach(gl.VERTEX_SHADER, `
-    attribute vec3 point, normal;
+  // Flat facets: one normal per face, lit per vertex. flatShade skips light
+  // and fog for the sky. Sun light is split into its own varying so the
+  // fragment shader can remove exactly that term where the shadow map says
+  // the sun is blocked; hemisphere and rim stay as ambient fill.
+  const program = buildProgram(`
+    attribute vec3 point, normal, world;
     attribute vec4 color;
     uniform vec3 sunDir, sun, rimDir, rim, skyLight, groundLight, fogRange;
     uniform mediump float flatShade;
     varying mediump vec4 tint;
-    varying mediump float fog;
+    varying mediump vec3 sunTint;
+    varying mediump vec3 worldPos;
+    varying mediump float fog, ndl;
     void main() {
       // Decals (alpha < 1) get a ~6 cm depth bias toward the eye at any
       // range, the polygon-offset equivalent here. A constant NDC bias
       // would pull distant water bands metres in front of the island.
       gl_Position = vec4(point.xy, point.z - 0.2 - (color.a < 0.999 ? 0.012 / max(point.z, 1.0) : 0.0), point.z);
       vec3 albedo = pow(color.rgb, vec3(2.2));
-      vec3 light = sun * max(dot(normal, sunDir), 0.0) + rim * max(dot(normal, rimDir), 0.0)
+      ndl = max(dot(normal, sunDir), 0.0);
+      vec3 fill = rim * max(dot(normal, rimDir), 0.0)
         + mix(groundLight, skyLight, normal.y * 0.5 + 0.5);
-      tint = vec4(flatShade > 0.5 ? color.rgb : albedo * light, color.a);
+      tint = vec4(flatShade > 0.5 ? color.rgb : albedo * fill, color.a);
+      sunTint = flatShade > 0.5 ? vec3(0.0) : albedo * sun * ndl;
+      // Normal offset: sample the shadow map slightly off the surface so
+      // receivers do not acne against their own cast depth.
+      worldPos = world + normal * 0.14;
       fog = flatShade > 0.5 ? 0.0 : min(fogRange.z, smoothstep(fogRange.x, fogRange.y, point.z));
-    }`)
-  // ACES filmic fit, then sRGB, then fog toward the background colour.
-  attach(gl.FRAGMENT_SHADER, `
+    }`, `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
 #else
     precision mediump float;
 #endif
     varying vec4 tint;
-    varying float fog;
+    varying vec3 sunTint;
+    varying vec3 worldPos;
+    varying float fog, ndl;
     uniform mediump float exposure, flatShade;
     uniform vec3 fogColor;
+    uniform sampler2D shadowMap;
+    uniform mat4 shadowMatrix;
+    uniform vec3 shadowParams; // texel size, strength, on/off
     vec3 aces(vec3 c) {
       c = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777) * c * (exposure / 0.6);
       c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
       c = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602) * c;
       return clamp(c, 0.0, 1.0);
     }
+    float unpackDepth(vec4 v) {
+      return dot(v, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
+    }
+    float shadowAt(vec3 coord) {
+      if (shadowParams.z < 0.5) return 0.0;
+      if (coord.x < 0.0 || coord.x > 1.0 || coord.y < 0.0 || coord.y > 1.0 ||
+          coord.z < 0.0 || coord.z > 1.0) return 0.0;
+      // Slope-scaled bias: grazing faces need more, facing faces stay tight
+      // so small props do not peter-pan away from their contact point.
+      float bias = 0.00035 + 0.0016 * (1.0 - ndl);
+      float lit = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec2 off = vec2(i == 1 || i == 3 ? 0.75 : -0.75,
+          i >= 2 ? 0.75 : -0.75) * shadowParams.x;
+        float depth = unpackDepth(texture2D(shadowMap, coord.xy + off));
+        lit += coord.z - bias <= depth ? 1.0 : 0.0;
+      }
+      float edge = smoothstep(0.5, 0.42, max(abs(coord.x - 0.5), abs(coord.y - 0.5)));
+      return (1.0 - lit / 4.0) * shadowParams.y * edge;
+    }
     void main() {
       vec3 c = tint.rgb;
       if (flatShade < 0.5) {
+        vec3 coord = (shadowMatrix * vec4(worldPos, 1.0)).xyz;
+        c += sunTint * (ndl > 0.01 ? 1.0 - shadowAt(coord) : 1.0);
         c = aces(c);
         c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
         c = mix(c, fogColor, fog);
       }
       gl_FragColor = vec4(c, tint.a);
     }`)
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+  // Depth pass: point already holds light-space NDC xy and 0..1 depth,
+  // projected on the CPU from the same sun direction. Depth is packed into
+  // RGBA so no WEBGL_depth_texture extension is required.
+  const shadowProgram = buildProgram(`
+    attribute vec3 point;
+    varying mediump float depth;
+    void main() {
+      depth = point.z;
+      gl_Position = vec4(point.xy, point.z * 2.0 - 1.0, 1.0);
+    }`, `
+    precision mediump float;
+    varying float depth;
+    void main() {
+      vec4 pack = fract(depth * vec4(1.0, 255.0, 65025.0, 16581375.0));
+      pack -= pack.yzww * vec4(1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0, 0.0);
+      gl_FragColor = pack;
+    }`)
   gl.useProgram(program)
   gl.enable(gl.DEPTH_TEST)
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
   applyLowPolyDayLighting(gl, program)
   const flatShade = gl.getUniformLocation(program, 'flatShade')
+  const shadowMapLoc = gl.getUniformLocation(program, 'shadowMap')
+  const shadowMatrixLoc = gl.getUniformLocation(program, 'shadowMatrix')
+  const shadowParamsLoc = gl.getUniformLocation(program, 'shadowParams')
   gl.clearColor(0.78, 0.88, 0.92, 1)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  for (const [name, start, count] of [['point', 0, 3], ['color', 12, 4], ['normal', 28, 3]]) {
-    const index = gl.getAttribLocation(program, name)
+  for (const [index, start, count] of [[0, 0, 3], [1, 12, 4], [2, 28, 3], [3, 40, 3]]) {
     gl.enableVertexAttribArray(index)
-    gl.vertexAttribPointer(index, count, gl.FLOAT, false, 40, start)
+    gl.vertexAttribPointer(index, count, gl.FLOAT, false, 52, start)
+  }
+
+  // Shadow framebuffer. If it is incomplete on some device, shadows fall
+  // back to projected blobs and the main pass samples nothing.
+  const shadowCfg = LOW_POLY_DAY_LIGHTING.shadow
+  const shadowTexture = gl.createTexture()
+  gl.bindTexture(gl.TEXTURE_2D, shadowTexture)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, shadowCfg.mapSize, shadowCfg.mapSize, 0,
+    gl.RGBA, gl.UNSIGNED_BYTE, null)
+  const shadowFbo = gl.createFramebuffer()
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shadowTexture, 0)
+  const shadowDepth = gl.createRenderbuffer()
+  gl.bindRenderbuffer(gl.RENDERBUFFER, shadowDepth)
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, shadowCfg.mapSize, shadowCfg.mapSize)
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, shadowDepth)
+  const shadowReady = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  shadowCfg.map = shadowReady
+
+  // Light basis from the one sun direction. right/up span the shadow map,
+  // depth runs along the sun ray. The frustum follows the player, snapped
+  // to whole texels so shadow edges do not swim while moving.
+  const sunDir = unit(LOW_POLY_DAY_LIGHTING.key.from)
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  const lightRight = unit(cross([0, 1, 0], sunDir))
+  const lightUp = cross(sunDir, lightRight)
+  const shadowDepthRange = 340
+  function shadowSetup(s) {
+    const radius = shadowCfg.radius
+    const texel = 2 * radius / shadowCfg.mapSize
+    let center = [s.x, s.y, -s.n]
+    for (const axis of [lightRight, lightUp]) {
+      const along = center[0] * axis[0] + center[1] * axis[1] + center[2] * axis[2]
+      const snap = along - Math.round(along / texel) * texel
+      center = center.map((v, i) => v - axis[i] * snap)
+    }
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    const projectLight = (out, x, y, z) => {
+      const rel = [x - center[0], y - center[1], z - center[2]]
+      out[0] = dot(rel, lightRight) / radius
+      out[1] = dot(rel, lightUp) / radius
+      out[2] = 0.5 - dot(rel, sunDir) / shadowDepthRange
+    }
+    // World -> shadow texture coordinates, matching projectLight.
+    const row = (axis, scale) => [axis[0] * scale, axis[1] * scale, axis[2] * scale,
+      0.5 - dot(center, axis) * scale]
+    const rx = row(lightRight, 0.5 / radius), ry = row(lightUp, 0.5 / radius)
+    const rz = row(sunDir, -1 / shadowDepthRange)
+    const matrix = new Float32Array([
+      rx[0], ry[0], rz[0], 0, rx[1], ry[1], rz[1], 0,
+      rx[2], ry[2], rz[2], 0, rx[3], ry[3], rz[3], 1])
+    return { projectLight, matrix }
   }
 
   // Batch the island instead of uploading each stair and road section separately.
   const points = count => Array.from({ length: count }, () => new Float32Array(6))
   const corners = points(8)
-  const vertices = new Float32Array(576 * 36 * 40)
-  let project, offset = 0
+  const vertices = new Float32Array(576 * 36 * 52)
+  let project, offset = 0, casting = false, frameS = null
   function flush() {
     gl.bufferData(gl.ARRAY_BUFFER, vertices.subarray(0, offset), gl.DYNAMIC_DRAW)
-    gl.drawArrays(gl.TRIANGLES, 0, offset / 10)
+    gl.drawArrays(gl.TRIANGLES, 0, offset / 13)
     offset = 0
   }
 
@@ -174,12 +293,17 @@ export function createCoast(canvas) {
     vertices[offset++] = nx
     vertices[offset++] = ny
     vertices[offset++] = nz
+    vertices[offset++] = p[3]
+    vertices[offset++] = p[4]
+    vertices[offset++] = p[5]
   }
 
   // Corners carry camera space in 0..2 and world space in 3..5.
   const volume = (a, b, c) => a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
     a[2] * (b[0] * c[1] - b[1] * c[0])
   function quad(a, b, c, d, color, shade = 1, haze = 0, alpha = 1) {
+    // Translucent decals, blobs and pools receive shadows but never cast.
+    if (casting && alpha < 0.999) return
     if (offset === vertices.length) flush()
     const ux = c[3] - a[3], uy = c[4] - a[4], uz = c[5] - a[5]
     const vx = d[3] - b[3], vy = d[4] - b[4], vz = d[5] - b[5]
@@ -214,6 +338,9 @@ export function createCoast(canvas) {
 
   // Test the whole skyline before projecting its individual faces.
   function inView(p, radius) {
+    // Casters beyond the shadow frustum are clipped by it anyway; do not
+    // spend CPU generating landmarks the map cannot contain.
+    if (casting) return Math.hypot(p.x - frameS.x, p.n - frameS.n) < 150
     project(corners[0], p.x, p.y, -p.n)
     const [x, , z] = corners[0]
     return Math.abs(x) <= z + radius
@@ -364,21 +491,17 @@ export function createCoast(canvas) {
       for (let i = 0; i < 3; i++) {
         const a = i * Math.PI * 2 / 3 + side * 0.45 + s.ticks / HZ * (0.65 + side * 0.08)
         const sin = Math.sin(a), cos = Math.cos(a)
-        // Pitch the disc back. Project the same three vanes onto the pans below.
-        function blade(from, to, left, right, color, shadow = false) {
+        // Pitch the disc back. The shadow map throws the vanes onto the
+        // pans below along the real sun direction; no painted copy.
+        function blade(from, to, left, right, color) {
           for (let k = 0; k < 4; k++) {
             const r = k < 2 ? from : to
             const w = (k === 1 || k === 2 ? right : left) * (r + 2)
             const u = sin * r + cos * w, v = cos * r - sin * w
-            if (shadow) {
-              project(corners[k], hub - 37 + 0.39 * (u - v), y + (side > 0 ? 0.22 : -2.24), -axis + 13 - v * 0.42)
-            } else {
-              project(corners[k], hub + 2 + 0.96 * u, y + height + v, -axis + 7 - u * 0.27 - v * 0.12)
-            }
+            project(corners[k], hub + 2 + 0.96 * u, y + height + v, -axis + 7 - u * 0.27 - v * 0.12)
           }
           quad(corners[0], corners[1], corners[2], corners[3], color)
         }
-        blade(1, 22, -0.16, 0.26, 0x955669, true)
         blade(1, 22, -0.16, -0.09, ink)
         blade(1, 17, -0.09, 0.26, 0xfffdf4)
         blade(17, 19, -0.09, 0.26, tile)
@@ -654,7 +777,7 @@ export function createCoast(canvas) {
   function islandSkirt(s) {
     for (const p of ground) {
       if (p.kind === 'stairs') continue
-      if (Math.hypot(p.x - s.x, p.n - s.n) > p.length / 2 + 230) continue
+      if (Math.hypot(p.x - s.x, p.n - s.n) > p.length / 2 + (casting ? 120 : 230)) continue
       for (const side of [-1, 1]) for (const end of p.kind === 'road' ? [false] : [false, true]) {
         const span = end ? p.width : p.length
         const count = Math.max(2, Math.round(span / 6))
@@ -792,6 +915,124 @@ export function createCoast(canvas) {
   const sky = createClouds((o, x, y, z) => project(o, x, y, z), corners, quad, clouds)
   let last = performance.now()
 
+  // One scene generation, two projections: from the sun into the shadow
+  // map (casting: opaque casters only, no sky/water/decals), then from the
+  // camera. Every asset that is drawn also casts, and every surface the
+  // fragment shader lights also receives, so houses, props, trees, the
+  // courier, trike, rays, bridges and terrain all throw dynamic shadows
+  // along the in-game sun direction and moving things update every frame.
+  function drawWorld(s) {
+    frameS = s
+  if (!casting) { box(0, WATER - 1, 0, 2400, 2, 2400, 0x18508e); scenery.water(s) }
+  for (const p of ground) {
+    // Solid island: every walkable strip is a full block from its cap at
+    // gameplay elevation down below the waterline, never a thin slab
+    // floating over a hollow. Sides stay visible as cliff where the
+    // organic skirt does not cover them.
+    const height = p.y - (WATER - 3)
+    box(p.x, p.y - height / 2, p.n, p.width, height, p.length,
+      p.kind === 'stairs' ? 0xad654b : 0xd99158, p.yaw, p.grade)
+    // Road paint sits within 2 cm of gameplay elevation so feet and
+    // tires, which rest 4 cm above it, never sink under the texture.
+    if (p.kind === 'road') box(p.x, p.y - 0.01, p.n, ROAD_WIDTH, 0.04, p.length, 0x984d3d, p.yaw, p.grade)
+  }
+  for (const p of ground) {
+    if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH - 0.9, 0.04, p.length, 0xffefd2, p.yaw, p.grade)
+  }
+  if (!casting) drawShore()
+  islandSkirt(s)
+  if (!casting) { whitecaps(s); scenery.land(s); drawJunctions(); updateTracks(s); drawTracks(s) }
+  for (const span of spans) {
+    for (const p of span.pads) {
+      box(p.x, p.y - 0.05, p.n, p.width, 0.12, p.length, 0xffb426, p.yaw)
+      box(p.x, p.y - 0.05, p.n, p.width - 0.8, 0.14, p.length - 0.8, 0x29394a, p.yaw)
+      box(p.x, p.y - 0.04, p.n, p.width - 1.4, 0.14, p.length - 1.4, 0x65999b, p.yaw)
+      for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
+        const x = side * 3
+        box(p.x + x * p.cos + i * p.sin, p.y + 0.045, p.n - x * p.sin + i * p.cos,
+          0.26, 0.03, 0.55, 0xffefd2, p.yaw)
+      }
+    }
+  }
+  for (const p of s.spans) wovenRoad(p)
+  bellArch()
+  limeKiln()
+  basaltNeedle()
+  saltFans(s)
+  harborRails()
+  dyeWorks()
+  // Leave clearance for the follow camera when the courier passes under the spare.
+  const rail = loft.y + 7
+  for (const side of [-1, 1]) {
+    box(loft.x + side * 3.2, (rail + WATER) / 2, loft.n, 0.2, rail - WATER, 0.2, 0x29394a)
+  }
+  box(loft.x, rail + 0.15, loft.n, 7, 0.3, 0.3, 0x29394a)
+  if (!s.loftTaken) {
+    box(loft.x, rail - 1.25, loft.n, 2.4, 2.5, 0.18, 0xffb426)
+    box(loft.x, rail - 2, loft.n, 2.4, 0.14, 0.2, 0x29394a)
+    // Spread the corners over the rail so the spare reads from either approach.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 8; i++) {
+        const edge = i & 1
+        project(corners[i], loft.x + side * (edge ? 2.6 : 1.2),
+          rail - (i & 2 ? 0 : edge ? 0.5 : 2.5), -loft.n + (i & 4 ? 0.09 : -0.09))
+      }
+      solid(0xffca33)
+    }
+  }
+  box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
+  box(home.x - 0.87, s.result ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)
+  scenery.village(s)
+  scenery.dressing(s)
+  scenery.life(s)
+  // Splash: expanding foam rings and ballistic droplets where the fall
+  // hit the water, sized by impact speed.
+  if (s.splash && !casting) {
+    const t = s.splash / 60, power = Math.min(1.6, (s.splashSpeed || 6) / 8)
+    for (const [r, alpha] of [[1 + t * 7 * power, 0.55 * Math.exp(-t * 2.2)],
+      [0.6 + t * 4 * power, 0.7 * Math.exp(-t * 2.8)]]) {
+      for (let i = 0; i < 12; i++) {
+        const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
+        project(corners[0], s.x + r * Math.cos(a), WATER + 0.07, -s.n + r * Math.sin(a))
+        project(corners[1], s.x + (r + 0.4) * Math.cos(a), WATER + 0.07, -s.n + (r + 0.4) * Math.sin(a))
+        project(corners[2], s.x + (r + 0.4) * Math.cos(b), WATER + 0.07, -s.n + (r + 0.4) * Math.sin(b))
+        project(corners[3], s.x + r * Math.cos(b), WATER + 0.07, -s.n + r * Math.sin(b))
+        quad(corners[0], corners[1], corners[2], corners[3], 0xf5ffef, 1, 0, Math.max(0, alpha))
+      }
+    }
+    for (let i = 0; i < 26; i++) {
+      const angle = i * 2.4, speed = (1.5 + (i % 5)) * power
+      const up = (5 + (i % 7)) * power
+      const h = up * t - 4.9 * t * t
+      if (h < 0) continue
+      box(s.x + Math.cos(angle) * speed * t, WATER + h, s.n + Math.sin(angle) * speed * t,
+        0.16, 0.3, 0.16, i % 3 ? 0xeafcff : 0x9fe3ea)
+    }
+  }
+  const rig = s.parked ?? s
+  scenery.shadow(rig.x, s.fall ? WATER : rig.y, rig.n, 1.7)
+  if (s.parked) scenery.shadow(s.x, s.y, s.n, 0.7)
+  for (const post of tethers) {
+    const ray = rayPose(s, post)
+    // Only over its own perch or the quay, where there is ground to catch it.
+    if (ray.tethered) scenery.shadow(ray.x, post.y, ray.n, 1.8)
+    else if (s.result) scenery.shadow(ray.x, home.y, ray.n, 1.8)
+  }
+  if (s.drifting && !casting) {
+    const sin = Math.sin(s.heading), cos = Math.cos(s.heading)
+    for (let i = 0; i < 10; i++) {
+      const age = ((s.clock * 2 + i * 7) % 24) / 24
+      const side = i % 2 ? 1 : -1
+      const back = 0.8 + age * 3.2, out = side * (1 + age * 1.4)
+      const dx = s.x + out * cos - back * sin, dn = s.n - out * sin - back * cos
+      const size = 0.22 + age * 0.55
+      box(dx, s.y + 0.18 + age * 0.55, dn, size, size * 0.55, size, 0xdcc7a0)
+    }
+  }
+  drawFlock(s, project, corners, box, quad)
+  drawCourier(s, project, corners, solid, quad)
+  }
+
   return s => {
     const now = performance.now()
     updateLowPolyClouds((now - last) / 1000)
@@ -802,7 +1043,30 @@ export function createCoast(canvas) {
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w
       canvas.height = h
-      gl.viewport(0, 0, w, h)
+    }
+    const { projectLight, matrix } = shadowSetup(s)
+    if (shadowReady) {
+      casting = true
+      shadowCfg.casting = true
+      project = (out, x, y, z) => {
+        projectLight(out, x, y, z)
+        out[3] = x
+        out[4] = y
+        out[5] = z
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo)
+      gl.viewport(0, 0, shadowCfg.mapSize, shadowCfg.mapSize)
+      gl.useProgram(shadowProgram)
+      gl.disable(gl.BLEND)
+      gl.depthMask(true)
+      gl.clearColor(1, 1, 1, 1)
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+      drawWorld(s)
+      flush()
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.enable(gl.BLEND)
+      casting = false
+      shadowCfg.casting = false
     }
     const camera = follow(s, w / h)
     project = (out, x, y, z) => {
@@ -811,6 +1075,15 @@ export function createCoast(canvas) {
       out[4] = y
       out[5] = z
     }
+    gl.viewport(0, 0, w, h)
+    gl.useProgram(program)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, shadowTexture)
+    gl.uniform1i(shadowMapLoc, 0)
+    gl.uniformMatrix4fv(shadowMatrixLoc, false, matrix)
+    gl.uniform3f(shadowParamsLoc,
+      1 / shadowCfg.mapSize, shadowCfg.strength, shadowReady ? 1 : 0)
+    gl.clearColor(0.78, 0.88, 0.92, 1)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     gl.uniform1f(flatShade, 1)
     gl.depthMask(false)
@@ -819,119 +1092,7 @@ export function createCoast(canvas) {
     flush()
     gl.depthMask(true)
     gl.uniform1f(flatShade, 0)
-    box(0, WATER - 1, 0, 2400, 2, 2400, 0x18508e)
-    scenery.water(s)
-    for (const p of ground) {
-      // Solid island: every walkable strip is a full block from its cap at
-      // gameplay elevation down below the waterline, never a thin slab
-      // floating over a hollow. Sides stay visible as cliff where the
-      // organic skirt does not cover them.
-      const height = p.y - (WATER - 3)
-      box(p.x, p.y - height / 2, p.n, p.width, height, p.length,
-        p.kind === 'stairs' ? 0xad654b : 0xd99158, p.yaw, p.grade)
-      // Road paint sits within 2 cm of gameplay elevation so feet and
-      // tires, which rest 4 cm above it, never sink under the texture.
-      if (p.kind === 'road') box(p.x, p.y - 0.01, p.n, ROAD_WIDTH, 0.04, p.length, 0x984d3d, p.yaw, p.grade)
-    }
-    for (const p of ground) {
-      if (p.kind === 'road') box(p.x, p.y, p.n, ROAD_WIDTH - 0.9, 0.04, p.length, 0xffefd2, p.yaw, p.grade)
-    }
-    drawShore()
-    islandSkirt(s)
-    whitecaps(s)
-    scenery.land(s)
-    drawJunctions()
-    updateTracks(s)
-    drawTracks(s)
-    for (const span of spans) {
-      for (const p of span.pads) {
-        box(p.x, p.y - 0.05, p.n, p.width, 0.12, p.length, 0xffb426, p.yaw)
-        box(p.x, p.y - 0.05, p.n, p.width - 0.8, 0.14, p.length - 0.8, 0x29394a, p.yaw)
-        box(p.x, p.y - 0.04, p.n, p.width - 1.4, 0.14, p.length - 1.4, 0x65999b, p.yaw)
-        for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
-          const x = side * 3
-          box(p.x + x * p.cos + i * p.sin, p.y + 0.045, p.n - x * p.sin + i * p.cos,
-            0.26, 0.03, 0.55, 0xffefd2, p.yaw)
-        }
-      }
-    }
-    for (const p of s.spans) wovenRoad(p)
-    bellArch()
-    limeKiln()
-    basaltNeedle()
-    saltFans(s)
-    harborRails()
-    dyeWorks()
-    // Leave clearance for the follow camera when the courier passes under the spare.
-    const rail = loft.y + 7
-    for (const side of [-1, 1]) {
-      box(loft.x + side * 3.2, (rail + WATER) / 2, loft.n, 0.2, rail - WATER, 0.2, 0x29394a)
-    }
-    box(loft.x, rail + 0.15, loft.n, 7, 0.3, 0.3, 0x29394a)
-    if (!s.loftTaken) {
-      box(loft.x, rail - 1.25, loft.n, 2.4, 2.5, 0.18, 0xffb426)
-      box(loft.x, rail - 2, loft.n, 2.4, 0.14, 0.2, 0x29394a)
-      // Spread the corners over the rail so the spare reads from either approach.
-      for (const side of [-1, 1]) {
-        for (let i = 0; i < 8; i++) {
-          const edge = i & 1
-          project(corners[i], loft.x + side * (edge ? 2.6 : 1.2),
-            rail - (i & 2 ? 0 : edge ? 0.5 : 2.5), -loft.n + (i & 4 ? 0.09 : -0.09))
-        }
-        solid(0xffca33)
-      }
-    }
-    box(home.x, 2, home.n, 0.13, 4, 0.13, 0x29394a)
-    box(home.x - 0.87, s.result ? 3.45 : 1.8, home.n, 1.7, 0.96, 0.07, 0xe34131)
-    scenery.village(s)
-    scenery.dressing(s)
-    scenery.life(s)
-    // Splash: expanding foam rings and ballistic droplets where the fall
-    // hit the water, sized by impact speed.
-    if (s.splash) {
-      const t = s.splash / 60, power = Math.min(1.6, (s.splashSpeed || 6) / 8)
-      for (const [r, alpha] of [[1 + t * 7 * power, 0.55 * Math.exp(-t * 2.2)],
-        [0.6 + t * 4 * power, 0.7 * Math.exp(-t * 2.8)]]) {
-        for (let i = 0; i < 12; i++) {
-          const a = i * Math.PI / 6, b = (i + 1) * Math.PI / 6
-          project(corners[0], s.x + r * Math.cos(a), WATER + 0.07, -s.n + r * Math.sin(a))
-          project(corners[1], s.x + (r + 0.4) * Math.cos(a), WATER + 0.07, -s.n + (r + 0.4) * Math.sin(a))
-          project(corners[2], s.x + (r + 0.4) * Math.cos(b), WATER + 0.07, -s.n + (r + 0.4) * Math.sin(b))
-          project(corners[3], s.x + r * Math.cos(b), WATER + 0.07, -s.n + r * Math.sin(b))
-          quad(corners[0], corners[1], corners[2], corners[3], 0xf5ffef, 1, 0, Math.max(0, alpha))
-        }
-      }
-      for (let i = 0; i < 26; i++) {
-        const angle = i * 2.4, speed = (1.5 + (i % 5)) * power
-        const up = (5 + (i % 7)) * power
-        const h = up * t - 4.9 * t * t
-        if (h < 0) continue
-        box(s.x + Math.cos(angle) * speed * t, WATER + h, s.n + Math.sin(angle) * speed * t,
-          0.16, 0.3, 0.16, i % 3 ? 0xeafcff : 0x9fe3ea)
-      }
-    }
-    const rig = s.parked ?? s
-    scenery.shadow(rig.x, s.fall ? WATER : rig.y, rig.n, 1.7)
-    if (s.parked) scenery.shadow(s.x, s.y, s.n, 0.7)
-    for (const post of tethers) {
-      const ray = rayPose(s, post)
-      // Only over its own perch or the quay, where there is ground to catch it.
-      if (ray.tethered) scenery.shadow(ray.x, post.y, ray.n, 1.8)
-      else if (s.result) scenery.shadow(ray.x, home.y, ray.n, 1.8)
-    }
-    if (s.drifting) {
-      const sin = Math.sin(s.heading), cos = Math.cos(s.heading)
-      for (let i = 0; i < 10; i++) {
-        const age = ((s.clock * 2 + i * 7) % 24) / 24
-        const side = i % 2 ? 1 : -1
-        const back = 0.8 + age * 3.2, out = side * (1 + age * 1.4)
-        const dx = s.x + out * cos - back * sin, dn = s.n - out * sin - back * cos
-        const size = 0.22 + age * 0.55
-        box(dx, s.y + 0.18 + age * 0.55, dn, size, size * 0.55, size, 0xdcc7a0)
-      }
-    }
-    drawFlock(s, project, corners, box, quad)
-    drawCourier(s, project, corners, solid, quad)
+    drawWorld(s)
     flush()
     gl.uniform1f(flatShade, 1)
     gl.depthMask(false)
