@@ -10,23 +10,24 @@ export const tethers = [
   { ...fans, x: fans.x + 16, name: 'Fans' }
 ]
 export const mill = point(0, 0, 8)
-export const loft = point(mill.x, mill.n + 35, mill.y)
-export const sites = { Bell: bell, Needle: needle, Fans: fans, 'Hem Harbor': home, 'Dye Works': mill }
+// Sail loft on a trike spur off the Needle Cut lip: a short detour, not a trek.
+export const loft = point(-150, 60, 13)
+export const sites = { Bell: bell, Needle: needle, Fans: fans, 'Hem Harbor': home, 'Dye Works': loft }
 const walks = tethers.map(post => [sites[post.name], post])
-walks.push([mill, loft])
-export const trails = [[home, mill], [loft, needle], [bell, mill], [mill, fans], ...walks]
+walks.push([loft, loft])
+export const trails = [[home, mill], [mill, needle], [bell, mill], [mill, fans], ...walks]
 export const cuts = [
-  [point(-120, -240, 5), point(-340, -340, 9), point(-240, -120, 5)],
-  [point(-240, 120, 13), point(-420, 420, 22), point(-120, 240, 13)],
-  [point(120, 240, 11), point(300, 300, 7), point(240, 120, 11)],
+  [point(-120, -240, 5), point(-380, -380, 9), point(-240, -120, 5)],
+  [point(-240, 120, 13), point(-480, 480, 22), point(-120, 240, 13)],
+  [point(120, 240, 11), point(270, 270, 7), point(240, 120, 11)],
 ]
 const downhill = point(310, -265, 3)
 const coast = [home, ...cuts[0], bell, ...cuts[1], needle, ...cuts[2], fans, downhill, home]
 const bends = [downhill, ...cuts.map(cut => cut[1])]
 const setback = 30
 export const ROAD_WIDTH = 12
-// Every place road strips meet: one apron is drawn here so the surface reads
-export const junctions = [...new Map([...coast, mill].map(p => [p.x + ',' + p.n, p])).values()]
+// Every place road strips meet: one apron is drawn here so the surface reads as one junction.
+export const junctions = [...new Map([...coast, mill, loft].map(p => [p.x + ',' + p.n, p])).values()]
 export const ground = []
 
 function strip(center, width, length, kind, yaw = 0, grade = 0) {
@@ -48,6 +49,7 @@ function slab(...args) {
 
 slab(point(home.x, home.n + 10, home.y), 64, 44, 'shelf')
 for (const p of [bell, needle, fans, mill, ...bends]) slab(p, 64, 64, 'shelf')
+slab(loft, 44, 44, 'shelf')
 for (const [a, , b] of cuts) {
   for (const lip of [a, b]) slab(lip, 14, 14, 'shelf')
 }
@@ -68,6 +70,7 @@ function road(a, b) {
 }
 
 for (let i = 1; i < coast.length; i++) road(coast[i - 1], coast[i])
+road(cuts[1][0], loft) // trike spur to the spare sail
 // Interior spokes are footpaths only, so a woven bridge is the trike shortcut.
 for (const [a,b] of [[bell,mill],[mill,fans]]) {
   const dx=b.x-a.x,dn=b.n-a.n,yaw=Math.atan2(dx,dn),len=Math.hypot(dx,dn)
@@ -100,8 +103,8 @@ for (const p of bends) {
 const ring = coast.flatMap(p => turns.get(p) ?? p)
 export const roads = ring.slice(1).map((p, i) => [ring[i], p])
 
-// Centerline chains for painted markings: one continuous polyline per
-export const roadLines = [ring]
+// Centerline chains for painted markings: one continuous polyline per route.
+export const roadLines = [ring, [cuts[1][0], loft]]
 
 // Stop at the edges of the flat shelves so the viaduct stays clear.
 for (const [a, b] of [[home, mill], [mill, needle]]) {
@@ -146,7 +149,7 @@ export function planRoute(s) {
   const visit = stop && !(stop === loft ? s.loftTaken : s.freed.includes(s.pin))
   const goal = visit && s.parked ? stop : center
   const walk = visit && !s.parked ? distance(center, stop) : 0
-  const links = s.parked ? roads.concat(trails) : roads.slice()
+  const links = (s.parked ? roads.concat(trails) : roads.slice()).concat([[cuts[1][0], loft]])
   spans.forEach((span, i) => {
     if (s.spans.some(b => b.name === span.name)) links.push([cuts[i][0], cuts[i][2]])
   })

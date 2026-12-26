@@ -14,7 +14,7 @@ export const silhouettes = [
     [[0.4,0.1],[2.6,0.5],[2.2,-0.7],[0.4,-0.2]], [[0.4,-0.2],[1.9,-1.1],[1.1,-1.6],[0.4,-0.5]],
     [[0,-0.6],[0.2,-0.6],[0.95,-2.3],[0.65,-2.3]]]
 ]
-const colors = [0x2f526e, 0x3b4478, 0x1f6673]
+const colors = [0x2e7fb8, 0x6a5acd, 0x12a594] // bright tops, drawn unlit (alpha 3)
 const lines = [0xd89a2b, 0xfff1c9, 0xc84134]
 
 export function drawFlock(s, project, corners, box, quad) {
@@ -48,25 +48,36 @@ export function drawFlock(s, project, corners, box, quad) {
       }
     }
     const sin = Math.sin(yaw), cos = Math.cos(yaw), S = 2.6
+    // Unlit (alpha 3) so the belly reads pale from below, never a black silhouette.
+    const at = (side, u, f, dy) => [x + (side * u * cos + f * sin) * S,
+      y + dy + (u * (0.18 + flap) + f * 0.9 * rear) * S,
+      n + (-side * u * sin + f * cos) * S]
     const wing = (scale, dy, color) => {
       for (const shape of silhouettes[i]) for (const side of [-1, 1]) {
-        shape.forEach(([u, f], k) => project(corners[k],
-          x + (side * u * cos + f * sin) * S * scale,
-          y + dy + (u * (0.18 + flap) + f * 0.9 * rear) * S,
-          -(n + (-side * u * sin + f * cos) * S * scale)))
-        quad(corners[0], corners[1], corners[2], corners[3], color)
+        shape.forEach(([u, f], k) => {
+          const p = at(side, u * scale, f * scale, dy)
+          project(corners[k], p[0], p[1], -p[2])
+        })
+        quad(corners[0], corners[1], corners[2], corners[3], color, 1, 0, 3)
       }
     }
-    wing(1.07, -0.1, lines[i]) // contrasting rim
-    wing(1, 0, colors[i])
-    wing(0.8, -0.22, 0xfff3d6) // pale belly
-    for (const side of [-1, 1]) // eye spots on the wings
-      box(x + side * 3.4 * cos, y + 0.35, n - side * 3.4 * sin, 0.85, 0.3, 0.85, 0xffd36b, yaw)
+    wing(1.07, -0.12, lines[i]) // contrasting rim
+    wing(1, 0, colors[i]) // coloured top
+    wing(0.82, -0.3, 0xfff3d6) // pale belly, visible from below
+    // Eye spots lie flat on the belly surface, following flap and yaw.
+    for (const side of [-1, 1]) for (const [u, f, r, c] of
+      [[1.25, 0, 0.34, 0xffb426], [1.25, 0, 0.17, 0x20354f]]) {
+      [[u - r, f], [u, f + r], [u + r, f], [u, f - r]].forEach(([a, b], k) => {
+        const p = at(side, a, b, -0.36)
+        project(corners[k], p[0], p[1], -p[2])
+      })
+      quad(corners[0], corners[1], corners[2], corners[3], c, 1, 0, 3)
+    }
     let tail = [x - 2 * sin, y, n - 2 * cos]
     for (let j = 1; j <= 5; j++) { // long whip tail
       const next = [x - (2 + j * 1.7) * sin + Math.sin(flap * 3 + j) * 0.3, y - j * 0.22, n - (2 + j * 1.7) * cos]
       strand(tail, next, colors[i]); tail = next
     }
-    box(x, y, n, 1.1, 0.7, 3.2, 0x4c7698, yaw)
+    box(x, y - 0.1, n, 1.1, 0.7, 3.2, 0x9fd4e8, yaw)
   })
 }

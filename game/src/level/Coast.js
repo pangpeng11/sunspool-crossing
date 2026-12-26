@@ -77,8 +77,8 @@ export function createCoast(canvas) {
       ndl = max(dot(normal, sunDir), 0.0);
       vec3 fill = rim * max(dot(normal, rimDir), 0.0)
         + mix(groundLight, skyLight, normal.y * 0.5 + 0.5);
-      tint = vec4(flatShade > 0.5 ? color.rgb : albedo * fill, color.a);
-      sunTint = flatShade > 0.5 ? vec3(0.0) : albedo * sun * ndl;
+      tint = vec4(flatShade > 0.5 || color.a > 2.5 ? color.rgb : albedo * fill, color.a); // alpha 3: unlit
+      sunTint = flatShade > 0.5 || color.a > 2.5 ? vec3(0.0) : albedo * sun * ndl;
       worldPos = world + normal * 0.14;
       fog = flatShade > 0.5 ? 0.0 : min(fogRange.z, smoothstep(fogRange.x, fogRange.y, point.z));
     }`, `
@@ -150,7 +150,7 @@ export function createCoast(canvas) {
     void main() {
       vec3 c = tint.rgb;
       if (flatShade < 0.5) {
-        if (tint.a > 1.5) c = waterShade();
+        if (tint.a > 1.5 && tint.a < 2.5) c = waterShade();
         vec3 coord = (shadowMatrix * vec4(worldPos, 1.0)).xyz;
         if (tint.a < 1.5) c += sunTint * (ndl > 0.01 ? 1.0 - shadowAt(coord) : 1.0);
         c = aces(c);
@@ -271,7 +271,7 @@ export function createCoast(canvas) {
   const volume = (a, b, c) => a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) +
     a[2] * (b[0] * c[1] - b[1] * c[0])
   function quad(a, b, c, d, color, shade = 1, haze = 0, alpha = 1) {
-    if (casting && alpha !== 1) return // decals and water (alpha 2) never cast
+    if (casting && alpha !== 1 && alpha < 2.5) return // decals and water (alpha 2) never cast; unlit (3) does
     if (offset === vertices.length) flush()
     const ux = c[3] - a[3], uy = c[4] - a[4], uz = c[5] - a[5]
     const vx = d[3] - b[3], vy = d[4] - b[4], vz = d[5] - b[5]
@@ -528,7 +528,7 @@ export function createCoast(canvas) {
       }
     }
     if (!inView(mill, 160)) return
-    const { x, y, n } = loft
+    const { x, y, n } = mill
     for (const side of [-1, 1]) {
       const end = x + side * 38
       box(end, y + 9, n + 24, 45, 38, 18, lime)
@@ -542,7 +542,7 @@ export function createCoast(canvas) {
         box(px, y + 18, n + 14, 7, 0.6, 3, ink)
       }
       for (const h of [8, 12, 16, 20, 24, 28]) {
-        box(x + side * 3, y + 0.07, mill.n + h, 1.2, 0.08, 3.2, blue)
+        box(x + side * 3, y + 0.07, n + h, 1.2, 0.08, 3.2, blue)
       }
     }
     const chimney = x + 55

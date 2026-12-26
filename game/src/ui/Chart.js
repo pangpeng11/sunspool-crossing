@@ -1,5 +1,5 @@
 import { TRIKE } from '../core/Constants.js'
-import { ground, roads, trails, sites, spans, tethers, mill, planRoute } from '../level/Atlas.js'
+import { ground, roads, trails, sites, spans, tethers, loft, planRoute } from '../level/Atlas.js'
 import { silhouettes } from '../level/Flock.js'
 import { woven } from '../gameplay/Weave.js'
 
@@ -49,7 +49,7 @@ function landmark([name, p], i) {
       <circle r="31" fill="${ink}" stroke="#fff5dc" stroke-width="4"/>
       <path d="${symbols[name]}"/>
     </g>
-    <text class="detail" x="${side * 60}" y="${p === mill ? 61 : 12}" text-anchor="${side < 0 ? 'end' : 'start'}"
+    <text class="detail" x="${p === loft ? 0 : side * 60}" y="${p === loft ? 78 : 12}" text-anchor="${p === loft ? 'middle' : side < 0 ? 'end' : 'start'}"
       stroke="#10364c" stroke-width="8" paint-order="stroke" font-size="30">${name}</text>
     ${ray ? `<g id="ray${i}" transform="translate(${side * 94} 48)" fill="#89f4da">
       <path d="${ray}"/>

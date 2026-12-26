@@ -67,14 +67,15 @@ function drive(s, steer, throttle, brake, driftHeld) {
   const before = s.speed
   const delta = target - before
   s.speed = Math.abs(delta) <= step + 1e-9 ? target : before + Math.sign(delta) * step
-  // Handbrake drift: Shift while riding. Rear grip drops, yaw rate rises, and the velocity direction lags the heading, so the
+  // Handbrake drift: Shift while riding. Rear grip drops, yaw rate rises,
+  // and the velocity direction lags the heading, so the trike slides.
   s.drifting = driftHeld && s.speed > (s.drifting ? DRIFT.keepSpeed : DRIFT.minSpeed) && (steer !== 0 || Math.abs(s.slip) > DRIFT.slip)
   if (s.drifting && throttle > 0) s.speed = Math.max(0, s.speed - 5 / HZ)
   const distance = (before + s.speed) / (2 * HZ)
   let turn = steer * distance / (4 + 0.4 * Math.abs(s.speed))
   if (s.drifting) {
     turn *= 1.55
-    // Past ~35 degrees of slip the nose stops winding further into the
+    // Past ~35 degrees of slip the nose stops winding further into the slide.
     if (Math.sign(turn) === Math.sign(s.slip) && Math.abs(s.slip) > 0.62) {
       turn *= Math.max(0.15, 1 - (Math.abs(s.slip) - 0.62) * 2.2)
     }
@@ -82,7 +83,7 @@ function drive(s, steer, throttle, brake, driftHeld) {
   s.heading += turn
   s.yaw += turn
   if (s.speed > 0) {
-    // Grip pulls the velocity direction toward the heading: fast on
+    // Grip pulls the velocity direction toward the heading: fast on straights, loose in drift.
     const grip = s.drifting ? (Math.abs(s.slip) > 0.6 ? 2.6 : 0.95) : 10
     s.velHeading += wrap(s.heading - s.velHeading) * (1 - Math.exp(-grip / HZ))
   } else s.velHeading = s.heading
