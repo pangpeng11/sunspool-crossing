@@ -121,6 +121,13 @@ function place(s, extension) {
   s.aim = hood + rise * distance
 }
 
+// The finished run looks up at the gathered rays.
+export function lift(s) {
+  s.pitch += (-0.2 - s.pitch) * 0.08
+  s.yaw += Math.atan2(Math.sin(-s.yaw), Math.cos(-s.yaw)) * 0.08
+  place(s, 0)
+}
+
 export function follow(s, aspect) {
   const distance = s.boom
   const height = s.y + s.aim

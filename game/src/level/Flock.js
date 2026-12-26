@@ -63,7 +63,8 @@ export function drawFlock(s, project, corners, box, quad) {
     }
     wing(1.07, -0.12, lines[i]) // contrasting rim
     wing(1, 0, colors[i]) // coloured top
-    wing(0.82, -0.3, 0xfff3d6) // pale belly, visible from below
+    wing(0.9, -0.3, colors[i]) // species colour below too: pale vanished into the sky
+    wing(0.42, -0.42, 0xfff3d6)
     // Eye spots lie flat on the belly surface, following flap and yaw.
     for (const side of [-1, 1]) for (const [u, f, r, c] of
       [[1.25, 0, 0.34, 0xffb426], [1.25, 0, 0.17, 0x20354f]]) {
@@ -78,6 +79,6 @@ export function drawFlock(s, project, corners, box, quad) {
       const next = [x - (2 + j * 1.7) * sin + Math.sin(flap * 3 + j) * 0.3, y - j * 0.22, n - (2 + j * 1.7) * cos]
       strand(tail, next, colors[i]); tail = next
     }
-    box(x, y - 0.1, n, 1.1, 0.7, 3.2, 0x9fd4e8, yaw)
+    box(x, y - 0.1, n, 0.6, 0.45, 2.4, colors[i], yaw)
   })
 }

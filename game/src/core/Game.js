@@ -5,7 +5,7 @@ import { travel, trikeAction, mountOrPark } from '../gameplay/Travel.js'
 import { cutAt, loftStatus, takeSail, weave, woven } from '../gameplay/Weave.js'
 import { actionAt, interact } from '../gameplay/Rays.js'
 import { readControls } from '../systems/Input.js'
-import { orbit, track } from '../systems/Camera.js'
+import { lift, orbit, track } from '../systems/Camera.js'
 import { home, tethers } from '../level/Atlas.js'
 import { createCoast } from '../level/Coast.js'
 import { createChart } from '../ui/Chart.js'
@@ -151,7 +151,11 @@ export function start(canvas, status, progress) {
       }
     }
     // The flock keeps flying behind the finished card.
-    if (s.phase === 'finished') s.clock += Math.min(MAX_STEPS, Math.max(0, now - previous) * HZ / 1000)
+    if (s.phase === 'finished') {
+      s.clock += Math.min(MAX_STEPS, Math.max(0, now - previous) * HZ / 1000)
+      before = null
+      lift(s)
+    }
     previous = now
     chart(s)
     if (s.phase === 'map') {

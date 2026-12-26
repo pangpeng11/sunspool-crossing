@@ -6,7 +6,7 @@
 
 A small open-world delivery of three rays, for the make.fun game bounty. A courier on a sail trike frees the rays at Bell, Needle and Fans, then raises the flag at Hem Harbor. Finish within 180 s for the pennant.
 
-A sail can be woven into a bridge. The bridge shortens the route, and the trike loses top speed (24, 19, then 14 m/s).
+A sail can be woven into a bridge. The bridge shortens the route, and the trike loses top speed (24, 21.5, then 19 m/s).
 
 ## Play
 

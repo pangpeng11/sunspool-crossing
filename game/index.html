@@ -113,6 +113,14 @@
   .sheet button:hover { filter: brightness(1.08); }
   .sheet .confirm { margin-top: 12px; color: #ffb59d; font-weight: 650; min-height: 1.2em; }
 
+  body:has(#finish.open) :is(#status, #gauge, #controls) { display: none; }
+  #finish { align-items: flex-end; background: none; backdrop-filter: none; }
+  #finish .sheet { padding: 14px 24px 16px; }
+  #finish h2 { font-size: 26px; }
+  #finish .stats { margin-top: 10px; }
+  #finish .buttons { margin-top: 10px; }
+  #finish .confirm:empty { display: none; }
+
   @media (max-width: 760px) {
     #chart:not(.full) { top: 10px; right: 10px; width: 150px; }
     #objective { top: 10px; left: 10px; max-width: 62vw; padding: 9px 12px; }

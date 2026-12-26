@@ -77,7 +77,7 @@ export function createCoast(canvas) {
       ndl = max(dot(normal, sunDir), 0.0);
       vec3 fill = rim * max(dot(normal, rimDir), 0.0)
         + mix(groundLight, skyLight, normal.y * 0.5 + 0.5);
-      tint = vec4(flatShade > 0.5 || color.a > 2.5 ? color.rgb : albedo * fill, color.a); // alpha 3: unlit
+      tint = vec4(flatShade > 0.5 ? color.rgb : color.a > 2.5 ? albedo : albedo * fill, color.a); // alpha 3: unlit
       sunTint = flatShade > 0.5 || color.a > 2.5 ? vec3(0.0) : albedo * sun * ndl;
       worldPos = world + normal * 0.14;
       fog = flatShade > 0.5 ? 0.0 : min(fogRange.z, smoothstep(fogRange.x, fogRange.y, point.z));
